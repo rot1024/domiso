@@ -320,6 +320,16 @@ canvas.tall {
   cursor: pointer;
 }
 
+/* Files are being dragged over the page: show where they'll go. */
+body.dropping .file-btn {
+  border: 2px dashed var(--accent);
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+body.dropping #home {
+  outline: 2px dashed var(--accent);
+  outline-offset: -8px;
+}
+
 .kstatus {
   font-size: 0.9rem;
   white-space: pre-line;

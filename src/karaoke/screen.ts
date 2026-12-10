@@ -133,6 +133,7 @@ export function initKaraoke() {
     input.value = ""; // Allow picking the same files again.
     if (files.length) void openFiles(files);
   };
+  initDrop();
   $("kSave").onclick = save;
   $("kMidi").onclick = saveMidi;
   $("kGuideAudio").onclick = saveGuideAudio;
@@ -234,6 +235,45 @@ function renderKeys() {
 }
 
 const isSongFile = (f: File) => /\.json$/i.test(f.name);
+
+/**
+ * Files dropped on the page open like ファイルを開く: on the カラオケ setup screen, or from the top page
+ * (which then moves to it). Elsewhere, such as while singing, a drop is ignored rather than letting the
+ * browser navigate away to the file.
+ */
+function initDrop() {
+  const accepts = () => !$("karaokeSetup").hidden || !$("home").hidden;
+  const hasFiles = (e: DragEvent) => e.dataTransfer?.types.includes("Files") ?? false;
+  // dragenter/dragleave fire for every child element crossed: count them to know when the drag leaves.
+  let depth = 0;
+  const highlight = (on: boolean) => document.body.classList.toggle("dropping", on);
+  window.addEventListener("dragenter", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth++;
+    highlight(accepts());
+  });
+  window.addEventListener("dragleave", (e) => {
+    if (!hasFiles(e)) return;
+    depth = Math.max(0, depth - 1);
+    if (!depth) highlight(false);
+  });
+  window.addEventListener("dragover", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = accepts() ? "copy" : "none";
+  });
+  window.addEventListener("drop", (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    depth = 0;
+    highlight(false);
+    const files = [...(e.dataTransfer?.files ?? [])];
+    if (!files.length || !accepts()) return;
+    if ($("karaokeSetup").hidden) showScreen("karaokeSetup");
+    void openFiles(files);
+  });
+}
 
 /**
  * Accepts either one plain audio file (analyzed here), or analysis data (.domiso.json, e.g. from the CLI)
