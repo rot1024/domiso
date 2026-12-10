@@ -134,6 +134,11 @@
         </p>
         <button id="kKeyAuto" class="secondary" hidden>キーを自動判定に戻す</button>
       </section>
+      <section id="kSectionSection" hidden>
+        <h2>練習する区間</h2>
+        <select id="kSection"></select>
+        <p class="hint">区間を選ぶと、その部分だけを少し前から何度も繰り返します。ドレミの声と一緒に階名で歌う練習にも。</p>
+      </section>
       <section>
         <h2>オクターブ</h2>
         <div class="seg" id="octave"></div>
@@ -186,6 +191,7 @@
         <div id="kCents" class="tuner-cents"></div>
       </div>
       <canvas id="kGraph" class="tall"></canvas>
+      <div id="kLyric" class="lyric-panel" hidden></div>
       <div class="message" id="kResult"></div>
       <button id="kReplay" class="secondary" hidden>リプレイ（自分の声とお手本を重ねて聴く）</button>
       <div class="speed">

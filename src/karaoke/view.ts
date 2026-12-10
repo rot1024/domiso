@@ -84,10 +84,17 @@ export class KaraokeView {
         g.fillStyle = "rgba(62,207,142,0.12)";
         g.fillRect(x0, y(n.midi + tol), x1 - x0, y(n.midi - tol) - y(n.midi + tol));
       }
-      if (x1 - x0 > 22 * dpr) {
+      // Short bars still get their name when they carry a syllable: in a lyric line every note is sung.
+      const lyric = n.lyric && n.lyric !== "ー" ? n.lyric : "";
+      if (x1 - x0 > 22 * dpr || lyric) {
         g.fillStyle = "rgba(255,255,255,0.85)";
         g.font = `${11 * dpr}px system-ui`;
-        g.fillText(p.names[i], x0 + 4 * dpr, top - 3 * dpr);
+        g.fillText(p.names[i], x0 + 2 * dpr, top - 3 * dpr);
+      }
+      if (lyric) {
+        g.fillStyle = active ? "#ffd166" : "rgba(255,209,102,0.75)";
+        g.font = `bold ${13 * dpr}px system-ui`;
+        g.fillText(lyric, x0 + 2 * dpr, y(n.midi - BAR_HEIGHT / 2) + 14 * dpr);
       }
     });
 

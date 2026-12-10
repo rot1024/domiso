@@ -5,6 +5,25 @@ export interface SongNote {
   start: number;
   end: number;
   midi: number;
+  /**
+   * The syllable sung on this note, when lyrics were transcribed. "ー" holds the previous syllable onto a
+   * new pitch; an empty or missing lyric means none is known.
+   */
+  lyric?: string;
+}
+
+/** A line of lyrics as displayed (with kanji), over the song time it is sung in. */
+export interface LyricLine {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** A named part of the song (Aメロ, サビ, …) that can be practised on its own. */
+export interface Section {
+  name: string;
+  start: number;
+  end: number;
 }
 
 /** Analysis data that can be downloaded and opened again without re-analyzing. */
@@ -29,6 +48,10 @@ export interface Song {
   tempo?: { bpm: number; beats: number[]; division: number };
   /** Keys set by hand (movable do follows them); absent means detect them from the notes. */
   keys?: KeySpan[];
+  /** Lyric lines, when transcribed (each note's syllable is in `notes[].lyric`). */
+  lyrics?: LyricLine[];
+  /** Named parts to practise one at a time. */
+  sections?: Section[];
   duration: number;
   /** Contour resolution in seconds. */
   hop: number;
@@ -41,11 +64,13 @@ export interface Song {
 export function serializeSong(song: Song): string {
   // One note per line keeps the file readable and diffable without bloating the contour.
   const notes = song.notes.map((n) => "    " + JSON.stringify(n)).join(",\n");
-  const { notes: _n, contour, tempo, ...meta } = song;
+  const { notes: _n, contour, tempo, lyrics, sections, ...meta } = song;
   const head = JSON.stringify(meta, null, 2).slice(0, -2);
   // Hundreds of beat times stay on one line, like the contour.
   const beats = tempo ? `,\n  "tempo": ${JSON.stringify(tempo)}` : "";
-  return `${head}${beats},\n  "notes": [\n${notes}\n  ],\n  "contour": ${JSON.stringify(contour)}\n}\n`;
+  const list = (key: string, xs: object[] | undefined) =>
+    xs ? `,\n  "${key}": [\n${xs.map((x) => "    " + JSON.stringify(x)).join(",\n")}\n  ]` : "";
+  return `${head}${beats}${list("sections", sections)}${list("lyrics", lyrics)},\n  "notes": [\n${notes}\n  ],\n  "contour": ${JSON.stringify(contour)}\n}\n`;
 }
 
 export function parseSong(text: string): Song {
@@ -69,6 +94,18 @@ export function parseSong(text: string): Song {
   }
   for (const n of d.notes) {
     if (typeof n?.start !== "number" || typeof n?.end !== "number" || typeof n?.midi !== "number") {
+      throw new Error("解析データが壊れています");
+    }
+    if (n.lyric !== undefined && typeof n.lyric !== "string") throw new Error("解析データが壊れています");
+  }
+  for (const k of ["lyrics", "sections"]) {
+    const list = d[k];
+    if (list === undefined) continue;
+    const label = k === "lyrics" ? "text" : "name";
+    if (
+      !Array.isArray(list) ||
+      !list.every((x: any) => typeof x?.start === "number" && typeof x?.end === "number" && typeof x?.[label] === "string")
+    ) {
       throw new Error("解析データが壊れています");
     }
   }

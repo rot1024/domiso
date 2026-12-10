@@ -15,6 +15,7 @@ import { parseSong, serializeSong, type Song } from "./song";
 import { parseTakeFile, serializeTake, songKey, type Take, type TakePoint } from "./take";
 import { deletePlan, deleteTake, plansFor, savePlan, saveTake, takesFor } from "./takes-db";
 import { KaraokeView } from "./view";
+import { LyricPanel } from "./lyric-panel";
 import { renderSolfa } from "./voice";
 
 /** Audio files the user picked, by file name. */
@@ -48,6 +49,13 @@ let song: Song | null = null;
 let job: AnalysisJob | null = null;
 let player: KaraokePlayer | null = null;
 let view: KaraokeView | null = null;
+let lyricPanel: LyricPanel | null = null;
+/** Index into the song's sections to repeat, or -1 for the whole song. */
+let loopSection = -1;
+/** Passes sung through the repeated section this session. */
+let loopPass = 0;
+/** Seconds of lead-in before a repeated section, to hear the bar before it. */
+const LOOP_LEAD = 2;
 let tracker: PitchTracker | null = null;
 
 /** The take being recorded in the current karaoke session. */
@@ -129,6 +137,7 @@ export function initKaraoke() {
   $("kMidi").onclick = saveMidi;
   $("kGuideAudio").onclick = saveGuideAudio;
   $("kSolfaAudio").onclick = saveSolfaAudio;
+  $<HTMLSelectElement>("kSection").onchange = (e) => (loopSection = Number((e.target as HTMLSelectElement).value));
   $("kSing").onclick = () => void sing();
   $("kPlay").onclick = togglePlay;
   $("kRewind").onclick = () => player?.seek(player.position - 5);
@@ -151,6 +160,26 @@ function updateButtons() {
   $<HTMLButtonElement>("kGuideAudio").disabled = !song;
   $<HTMLButtonElement>("kSolfaAudio").disabled = !song;
   renderKeys();
+  renderSections();
+}
+
+/** The song's named parts, to repeat one of them instead of singing the whole song. */
+function renderSections() {
+  const sections = song?.sections ?? [];
+  $("kSectionSection").hidden = !sections.length;
+  if (loopSection >= sections.length) loopSection = -1;
+  const pick = $<HTMLSelectElement>("kSection");
+  const option = (value: number, label: string) => {
+    const o = document.createElement("option");
+    o.value = String(value);
+    o.textContent = label;
+    o.selected = value === loopSection;
+    return o;
+  };
+  pick.replaceChildren(
+    option(-1, "曲全体"),
+    ...sections.map((s, i) => option(i, `${s.name}（${formatTime(s.start)}〜${formatTime(s.end)}）`)),
+  );
 }
 
 const TONICS = Array.from({ length: 12 }, (_, i) => i);
@@ -432,6 +461,7 @@ async function sing() {
       tolerance: prefs.tolerance,
       showContour: prefs.showContour,
     });
+    lyricPanel = new LyricPanel($("kLyric"), player.notes, song, player.names);
   } catch (e) {
     $("kError").textContent = errorText(e);
     return;
@@ -448,14 +478,37 @@ async function sing() {
   };
   tracker.start();
   keepAwake(true);
-  player.play();
+  const section = song.sections?.[loopSection];
+  loopPass = 0;
+  if (section) playSection(section);
+  else player.play();
   updatePlayButton();
   requestAnimationFrame(frame);
+}
+
+/** Plays one section from a little before it, scores the pass, and starts it over. */
+function playSection(section: { start: number; end: number }) {
+  if (!player) return;
+  const p = player;
+  const from = Math.max(0, section.start - LOOP_LEAD);
+  p.playRange(from, Math.min(p.duration, section.end + 0.5), () => {
+    if (player !== p) return;
+    loopPass++;
+    const score = p.rangeScore(section.start, section.end);
+    $("kResult").textContent = `${loopPass}回目 ${score === null ? "（声が聞こえませんでした）" : `${score}点`}`;
+    // A breath before going round again.
+    setTimeout(() => {
+      if (player === p && !p.isPlaying && p.position >= section.end) playSection(section);
+      updatePlayButton();
+    }, 800);
+  });
+  updatePlayButton();
 }
 
 function frame() {
   if (!player || !view) return;
   view.draw();
+  lyricPanel?.update(player.position);
   $("kTime").textContent = `${formatTime(player.position)} / ${formatTime(player.duration)}`;
   requestAnimationFrame(frame);
 }
@@ -495,8 +548,11 @@ function showSpeed() {
 
 function togglePlay() {
   if (!player) return;
+  const section = song?.sections?.[loopSection];
   if (player.isPlaying) {
     player.pause();
+  } else if (section && (player.position >= section.end || player.position < section.start - LOOP_LEAD)) {
+    playSection(section);
   } else {
     if (player.position >= player.duration) {
       player.seek(0);
@@ -530,6 +586,7 @@ function endSinging() {
   player?.stop();
   player = null;
   view = null;
+  lyricPanel = null;
   tracker?.stop();
   keepAwake(false);
   showScreen("karaokeSetup");

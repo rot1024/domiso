@@ -464,8 +464,10 @@ input[type="range"] {
   color: var(--muted);
 }
 
+#kSection,
 .key-row select {
   flex: 1;
+  width: 100%;
   min-width: 0;
   padding: 8px;
   font: inherit;
@@ -478,4 +480,54 @@ input[type="range"] {
 .key-row button {
   padding: 8px 10px;
   font-size: 0.85rem;
+}
+
+/* The line being sung: lyric text, then each syllable over its note name. */
+.lyric-panel {
+  min-height: 5.2em;
+  margin: 8px 0 4px;
+  text-align: center;
+}
+
+.lyric-text {
+  font-size: 1.05rem;
+  color: var(--muted);
+  min-height: 1.4em;
+}
+
+.lyric-notes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 4px;
+  margin-top: 4px;
+}
+
+.lyric-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: 1.9em;
+  padding: 2px 3px;
+  border-radius: 6px;
+}
+
+.lyric-cell .kana {
+  font-size: 0.85rem;
+  color: var(--muted);
+  min-height: 1.2em;
+}
+
+.lyric-cell .solfa {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.lyric-cell.on {
+  background: var(--accent);
+  color: #fff;
+}
+
+.lyric-cell.on .kana {
+  color: #fff;
 }
