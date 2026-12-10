@@ -12,11 +12,11 @@ const CHANNEL_LABELS: Record<Channel, string> = {
 const MAX_VOLUME = 1.5;
 
 /**
- * One slider per sound the player is playing, in `rows`; `panel` is hidden when nothing plays.
- * Changes apply at once and are remembered (shared by the singing and replay screens).
+ * One slider per sound in `channels` (by default, what the player is playing now), in `rows`; `panel`
+ * is hidden when there is none. Changes apply at once and are remembered (shared by every screen).
  */
-export function renderVolumes(p: KaraokePlayer, panel: HTMLElement, rows: HTMLElement) {
-  const els = p.channels.map((c) => {
+export function renderVolumes(p: KaraokePlayer, panel: HTMLElement, rows: HTMLElement, channels: Channel[] = p.channels) {
+  const els = channels.map((c) => {
     const row = document.createElement("label");
     row.className = "volume-row";
     const name = document.createElement("span");

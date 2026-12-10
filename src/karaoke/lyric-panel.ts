@@ -59,6 +59,21 @@ export function lineAt(groups: LineGroup[], t: number): LineGroup | null {
   return groups.find((g) => g.start > t && g.start - t <= LOOK_AHEAD) ?? null;
 }
 
+/** What a copy from the lyric panel takes: the syllables, the note names, or both. */
+export type CopyPart = "kana" | "solfa" | "both";
+
+/**
+ * The text a copy gives for the selected cells: syllables run together as lyrics, note names
+ * separated by spaces, and both as two lines (lyrics, then notes).
+ */
+export function copyText(cells: { kana: string; solfa: string }[], part: CopyPart): string {
+  const kana = cells.map((c) => c.kana).join("");
+  const solfa = cells.map((c) => c.solfa).join(" ");
+  if (part === "kana") return kana;
+  if (part === "solfa") return solfa;
+  return kana ? `${kana}\n${solfa}` : solfa;
+}
+
 /**
  * Shows the current line as syllables over their note names, the note being sung highlighted.
  * Redraws only when the line or the sung note changes.
@@ -78,6 +93,26 @@ export class LyricPanel {
     this.groups = lineGroups(song);
     el.hidden = false;
     el.replaceChildren();
+    el.oncopy = (e) => this.copy(e);
+  }
+
+  /**
+   * A selection drags across syllables and note names together, since each sits over the other.
+   * Where the drag started picks what is copied: from a syllable the lyrics, from a note name the notes.
+   */
+  private copy(e: ClipboardEvent) {
+    const sel = getSelection();
+    if (!sel || sel.isCollapsed || !e.clipboardData) return;
+    const cells = this.cells.filter((c) => sel.containsNode(c, true));
+    if (!cells.length) return;
+    const start = sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode?.parentElement;
+    const part: CopyPart = start?.closest(".kana") ? "kana" : start?.closest(".solfa") ? "solfa" : "both";
+    const parts = cells.map((c) => ({
+      kana: c.querySelector(".kana")?.textContent ?? "",
+      solfa: c.querySelector(".solfa")?.textContent ?? "",
+    }));
+    e.clipboardData.setData("text/plain", copyText(parts, part));
+    e.preventDefault();
   }
 
   update(t: number) {

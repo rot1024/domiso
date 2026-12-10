@@ -1,7 +1,8 @@
 import { keepAwake, openAudio } from "../audio";
 import { $, errorText, prefs, showScreen } from "../ui";
 import { progressOf, type Plan } from "./plan";
-import { KaraokePlayer } from "./player";
+import { renderVolumes } from "./controls";
+import { KaraokePlayer, type Channel } from "./player";
 import { PracticeSession, type PracticeState } from "./practice";
 import { savePlan } from "./takes-db";
 import { KaraokeView } from "./view";
@@ -63,8 +64,15 @@ export async function openLesson(p: Plan) {
         speed: 1,
         fixedDo: prefs.fixedDo,
         solfaGuide: prefs.lessonSolfa,
+        volumes: prefs.volumes,
       },
     );
+    // Stages turn sounds on and off as they go, so the sliders cover every sound a stage may play.
+    const channels: Channel[] = [];
+    if (inst) channels.push("inst");
+    if (voice) channels.push("voice");
+    channels.push(prefs.lessonSolfa ? "solfa" : "melody");
+    renderVolumes(player, $("lVolumes"), $("lVolumeRows"), channels);
     view = new KaraokeView($<HTMLCanvasElement>("lGraph"), player, { tolerance: p.tolerance, showContour: prefs.showContour });
     session = new PracticeSession(p, player, a.sound, a.tracker);
     session.onState = render;
