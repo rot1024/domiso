@@ -2,10 +2,16 @@ import { drawSemitoneGrid, prepareCanvas } from "../graph";
 import type { KaraokePlayer } from "./player";
 import { noteAt } from "./song";
 
-/** Seconds of the past shown left of the "now" line, and of the future to its right. */
+/** Seconds of the past shown left of the "now" line, and of the future to its right, on a phone. */
 const PAST = 2.4;
 const FUTURE = 5.6;
 const NOW_X = PAST / (PAST + FUTURE);
+/**
+ * Canvas width (CSS px) that shows PAST + FUTURE. A wider canvas (a PC) shows more seconds instead of
+ * stretching the bars, up to MAX_STRETCH times as many.
+ */
+const PHONE_WIDTH = 448;
+const MAX_STRETCH = 2.2;
 const HALF_SPAN = 7;
 const BAR_HEIGHT = 0.8;
 /**
@@ -18,10 +24,11 @@ const MAX_JUMP = 2.5;
 export class KaraokeView {
   private center: number | null = null;
   private lastNow = 0;
+  private lastSpan = PAST + FUTURE;
 
   /** Song time under a horizontal position (0 = left edge, 1 = right edge) as last drawn. */
   timeAtX(fraction: number): number {
-    return this.lastNow + (fraction - NOW_X) * (PAST + FUTURE);
+    return this.lastNow + (fraction - NOW_X) * this.lastSpan;
   }
 
   constructor(
@@ -35,7 +42,11 @@ export class KaraokeView {
     const p = this.player;
     const now = p.position;
     this.lastNow = now;
-    const x = (t: number) => w * NOW_X + ((t - now) / (PAST + FUTURE)) * w;
+    const k = Math.max(1, Math.min(MAX_STRETCH, this.canvas.clientWidth / PHONE_WIDTH));
+    const past = PAST * k;
+    const future = FUTURE * k;
+    this.lastSpan = past + future;
+    const x = (t: number) => w * NOW_X + ((t - now) / (past + future)) * w;
 
     // Center on the melody around "now" (biased toward what's coming) and move smoothly.
     const near = p.notes.filter((n) => n.end > now - 1 && n.start < now + 4).map((n) => n.midi);
@@ -56,7 +67,7 @@ export class KaraokeView {
       g.lineWidth = dpr;
       g.beginPath();
       for (const b of beats) {
-        if (b < now - PAST || b > now + FUTURE) continue;
+        if (b < now - past || b > now + future) continue;
         g.moveTo(x(b), 0);
         g.lineTo(x(b), h);
       }
@@ -66,7 +77,7 @@ export class KaraokeView {
     // Bars: upcoming in blue, the current one brighter, finished ones green or red by how well they went.
     const tol = this.opts.tolerance / 100;
     p.notes.forEach((n, i) => {
-      if (n.end < now - PAST || n.start > now + FUTURE) return;
+      if (n.end < now - past || n.start > now + future) return;
       const x0 = x(n.start);
       const x1 = x(n.end);
       const ratio = p.noteRatio(i);
@@ -100,8 +111,8 @@ export class KaraokeView {
 
     if (this.opts.showContour) {
       const hop = p.song.hop;
-      const from = Math.max(0, Math.floor((now - PAST) / hop));
-      const to = Math.min(p.song.contour.length, Math.ceil((now + FUTURE) / hop));
+      const from = Math.max(0, Math.floor((now - past) / hop));
+      const to = Math.min(p.song.contour.length, Math.ceil((now + future) / hop));
       g.strokeStyle = "rgba(255,255,255,0.28)";
       g.lineWidth = 1.5 * dpr;
       g.beginPath();
@@ -120,7 +131,7 @@ export class KaraokeView {
     g.lineCap = "round";
     let prev: { t: number; m: number } | null = null;
     for (const s of p.trace) {
-      if (s.t < now - PAST || s.midi === null) {
+      if (s.t < now - past || s.midi === null) {
         prev = null;
         continue;
       }

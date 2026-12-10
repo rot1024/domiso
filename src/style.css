@@ -29,6 +29,21 @@ body {
   padding: max(16px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
 }
 
+/* On a PC, the singing and replay screens widen so the bars get room; the controls keep a phone's width. */
+@media (min-width: 760px) {
+  #karaoke,
+  #replay {
+    max-width: min(1280px, 100%);
+    box-sizing: border-box;
+  }
+  #karaoke > :not(canvas):not(.seek):not(.status),
+  #replay > :not(canvas):not(.seek):not(.status) {
+    max-width: 560px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}
+
 [hidden] {
   display: none !important;
 }
