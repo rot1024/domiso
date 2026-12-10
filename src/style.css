@@ -440,6 +440,36 @@ input[type="range"] {
   margin-bottom: 8px;
 }
 
+.volumes {
+  margin-bottom: 8px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+
+.volumes summary {
+  cursor: pointer;
+}
+
+.volume-row {
+  display: grid;
+  grid-template-columns: 7em 1fr 3.5em;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.volume-row input {
+  width: 100%;
+  min-width: 0;
+}
+
+.volume-row output {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
 #kSpeed {
   font-variant-numeric: tabular-nums;
 }

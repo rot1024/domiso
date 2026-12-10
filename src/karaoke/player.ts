@@ -44,6 +44,11 @@ export interface Tracks {
   mineSpeed?: number;
 }
 
+/** A sound the player can play, each with its own volume. */
+export type Channel = "original" | "inst" | "voice" | "melody" | "solfa" | "mine";
+/** Volume per channel on top of the built-in balance: 1 is as is, 0 is silent. */
+export type Volumes = Partial<Record<Channel, number>>;
+
 /** One pitch sample of the singer, for recording a take: song time, raw MIDI pitch, AudioContext time. */
 export interface SungPoint {
   t: number;
@@ -58,6 +63,8 @@ interface ActiveTrack {
   /** Media seconds per song second (1 except for a take sung at another speed). */
   rate: number;
   gain: GainNode;
+  /** The track's gain before the user's volume: 0 when muted, lower for a voice under the backing. */
+  base: number;
   kind: "original" | "inst" | "voice" | "mine";
 }
 
@@ -85,6 +92,8 @@ export interface PlayerOptions {
   fixedDo?: boolean;
   /** Whenever the guide melody is asked for, sing it in solfège instead (practice plans). */
   solfaGuide?: boolean;
+  /** The user's volume for each channel. */
+  volumes?: Volumes;
 }
 
 export interface NoteStat {
@@ -142,6 +151,7 @@ export class KaraokePlayer {
   private solfaOn: boolean;
   private solfaUntil = 0;
   private timer: number | undefined;
+  private volumes: Volumes;
 
   constructor(
     private ctx: AudioContext,
@@ -156,6 +166,7 @@ export class KaraokePlayer {
     this.names = song.notes.map((n, i) => solfa(n.midi, dos[i]));
     this.syllables = song.notes.map((n, i) => syllable(n.midi, dos[i]));
     this.speedValue = opts.speed;
+    this.volumes = { ...opts.volumes };
 
     const { play } = opts;
     // The original already contains backing and voice, so it replaces them.
@@ -178,12 +189,33 @@ export class KaraokePlayer {
   private addTrack(kind: ActiveTrack["kind"], el: HTMLAudioElement, offset: number, gain: number, pan = 0, rate = 1) {
     // Routed through a gain node: element.volume is read-only on iOS.
     const g = this.ctx.createGain();
-    g.gain.value = gain;
+    g.gain.value = gain * this.volume(kind);
     const p = this.ctx.createStereoPanner();
     p.pan.value = pan;
     this.ctx.createMediaElementSource(el).connect(g).connect(p).connect(this.ctx.destination);
     el.preservesPitch = true;
-    this.active.push({ el, offset, rate, gain: g, kind });
+    this.active.push({ el, offset, rate, gain: g, base: gain, kind });
+  }
+
+  private volume(c: Channel): number {
+    return this.volumes[c] ?? 1;
+  }
+
+  /** What is playing, for a volume control per sound. */
+  get channels(): Channel[] {
+    const order: Channel[] = ["original", "inst", "voice", "melody", "solfa", "mine"];
+    const on = new Set<Channel>(this.active.map((t) => t.kind));
+    if (this.melodyOn) on.add("melody");
+    if (this.solfaOn) on.add("solfa");
+    return order.filter((c) => on.has(c));
+  }
+
+  /** Changes one channel's volume, during playback too. */
+  setVolume(c: Channel, v: number) {
+    this.volumes[c] = v;
+    for (const t of this.active) if (t.kind === c) t.gain.gain.value = t.base * v;
+    if (c === "melody" && this.melodyOut) this.melodyOut.gain.value = MELODY_GAIN * v;
+    if (c === "solfa" && this.solfaOut) this.solfaOut.gain.value = SOLFA_GAIN * v;
   }
 
   /**
@@ -194,8 +226,9 @@ export class KaraokePlayer {
   setMix(mix: { voice: boolean; inst: boolean; melody: boolean; solfa?: boolean }) {
     const instOn = mix.inst && this.active.some((t) => t.kind === "inst");
     for (const t of this.active) {
-      if (t.kind === "inst") t.gain.gain.value = mix.inst ? 1 : 0;
-      if (t.kind === "voice") t.gain.gain.value = mix.voice ? (instOn ? VOICE_GAIN_UNDER_INST : 1) : 0;
+      if (t.kind === "inst") t.base = mix.inst ? 1 : 0;
+      if (t.kind === "voice") t.base = mix.voice ? (instOn ? VOICE_GAIN_UNDER_INST : 1) : 0;
+      t.gain.gain.value = t.base * this.volume(t.kind);
     }
     const guide = mix.melody || (mix.voice && !this.active.some((t) => t.kind === "voice") && !mix.solfa);
     const melodyWas = this.melodyOn;
@@ -274,7 +307,7 @@ export class KaraokePlayer {
   private startMelody() {
     this.melodyOut?.disconnect();
     this.melodyOut = this.ctx.createGain();
-    this.melodyOut.gain.value = MELODY_GAIN;
+    this.melodyOut.gain.value = MELODY_GAIN * this.volume("melody");
     this.melodyOut.connect(this.ctx.destination);
     this.scheduledUntil = this.position;
   }
@@ -283,7 +316,7 @@ export class KaraokePlayer {
   private startSolfa() {
     this.solfaOut?.disconnect();
     this.solfaOut = this.ctx.createGain();
-    this.solfaOut.gain.value = SOLFA_GAIN;
+    this.solfaOut.gain.value = SOLFA_GAIN * this.volume("solfa");
     this.solfaOut.connect(this.ctx.destination);
     this.solfaUntil = this.position;
   }

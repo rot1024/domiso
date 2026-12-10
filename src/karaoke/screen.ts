@@ -7,7 +7,7 @@ import { soundRange } from "./trim";
 import { doOf, keyName, notesDo, songKeys, syllable, type KeySpan } from "./key";
 import { encodeWav, renderMelody } from "./melody";
 import { melodyToMidi } from "./midi";
-import { KaraokePlayer, MAX_SPEED, MIN_SPEED } from "./player";
+import { KaraokePlayer, MAX_SPEED, MIN_SPEED, type Channel } from "./player";
 import { initLesson, openLesson } from "./lesson";
 import { parsePlan, serializePlan, type Plan } from "./plan";
 import { initReplay, openReplay } from "./replay";
@@ -496,7 +496,9 @@ async function sing() {
       extraLatency: prefs.latencyMs / 1000,
       speed: prefs.speed,
       fixedDo: prefs.fixedDo,
+      volumes: prefs.volumes,
     });
+    renderVolumes(player);
     view = new KaraokeView($<HTMLCanvasElement>("kGraph"), player, {
       tolerance: prefs.tolerance,
       showContour: prefs.showContour,
@@ -571,6 +573,47 @@ function readout(freq: number | null) {
   const c = Math.round(d!.cents);
   cents.textContent = `${midiName(Math.round(target.midi))}  ${c === 0 ? "±" : c > 0 ? "+" : "−"}${Math.abs(c)}¢`;
   cents.style.color = Math.abs(c) <= prefs.tolerance ? "var(--good)" : "";
+}
+
+const CHANNEL_LABELS: Record<Channel, string> = {
+  original: "原曲",
+  inst: "伴奏",
+  voice: "お手本の声",
+  melody: "ガイドメロディ",
+  solfa: "ドレミの声",
+  mine: "自分の声",
+};
+const MAX_VOLUME = 1.5;
+
+/** One slider per sound that is playing; changes apply at once and are remembered. */
+function renderVolumes(p: KaraokePlayer) {
+  const rows = p.channels.map((c) => {
+    const row = document.createElement("label");
+    row.className = "volume-row";
+    const name = document.createElement("span");
+    name.textContent = CHANNEL_LABELS[c];
+    const slider = document.createElement("input");
+    slider.type = "range";
+    slider.min = "0";
+    slider.max = String(MAX_VOLUME * 100);
+    slider.step = "5";
+    slider.value = String(Math.round((prefs.volumes[c] ?? 1) * 100));
+    const value = document.createElement("output");
+    const show = () => (value.textContent = `${slider.value}%`);
+    show();
+    slider.oninput = () => {
+      p.setVolume(c, Number(slider.value) / 100);
+      show();
+    };
+    slider.onchange = () => {
+      prefs.volumes = { ...prefs.volumes, [c]: Number(slider.value) / 100 };
+      savePrefs();
+    };
+    row.append(name, slider, value);
+    return row;
+  });
+  $("kVolumeRows").replaceChildren(...rows);
+  $("kVolumes").hidden = !rows.length;
 }
 
 const SPEED_STEP = 0.05;

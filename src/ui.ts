@@ -37,6 +37,8 @@ export interface Prefs {
   lessonSolfa: boolean;
   /** Karaoke: playback speed (pitch is kept). */
   speed: number;
+  /** Karaoke: volume of each sound (伴奏, お手本の声, 原曲, …); 1 is as is. */
+  volumes: Partial<Record<"original" | "inst" | "voice" | "melody" | "solfa" | "mine", number>>;
   /** Karaoke: record your voice while singing, for replay. */
   recordTakes: boolean;
   /** Replay mixer, speed and alignment of your take. */
@@ -77,6 +79,7 @@ export const prefs: Prefs = {
   fixedDo: false,
   lessonSolfa: false,
   speed: 1,
+  volumes: {},
   recordTakes: true,
   rMine: true,
   rVoice: true,
