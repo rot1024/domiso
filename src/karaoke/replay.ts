@@ -6,6 +6,7 @@ import { median } from "../pitch";
 import { openLesson } from "./lesson";
 import { makePlan, type Plan } from "./plan";
 import { KaraokePlayer, MAX_SPEED, MIN_SPEED } from "./player";
+import { renderVolumes, SeekBar } from "./controls";
 import { savePlan } from "./takes-db";
 import type { Song } from "./song";
 import { noteAt } from "./song";
@@ -30,6 +31,7 @@ let sound: Sound | null = null;
 let loop: { a: number | null; b: number | null } = { a: null, b: null };
 /** Phrases and weak spots found in this take; becomes a practice plan on request. */
 let plan: Plan | null = null;
+let seekBar: SeekBar | null = null;
 
 export function initReplay(h: ReplayHost) {
   host = h;
@@ -60,6 +62,11 @@ export function initReplay(h: ReplayHost) {
     updatePlay();
   };
   $("rRewind").onclick = () => player?.seek(player.position - 5);
+  seekBar = new SeekBar(
+    $<HTMLInputElement>("rSeek"),
+    (t) => player?.seek(t),
+    (t) => ($("rTime").textContent = `${clock(t)} / ${clock(player?.duration ?? 0)}`),
+  );
   $("rSlower").onclick = () => setSpeed(prefs.rSpeed - 0.05);
   $("rFaster").onclick = () => setSpeed(prefs.rSpeed + 0.05);
   $("rSpeed").onclick = () => setSpeed(1);
@@ -169,6 +176,7 @@ async function rebuild(at?: number) {
   );
   player.loadTrace(take.points.map((p) => ({ t: p.t, midi: p.m })));
   player.onEnd = updatePlay;
+  renderVolumes(player, $("rVolumes"), $("rVolumeRows"));
   view = new KaraokeView($<HTMLCanvasElement>("rGraph"), player, {
     tolerance: prefs.tolerance,
     showContour: prefs.showContour,
@@ -247,7 +255,8 @@ async function compareAt(e: MouseEvent) {
 function frame() {
   if (!player || !view) return;
   view.draw();
-  $("rTime").textContent = `${clock(player.position)} / ${clock(player.duration)}`;
+  seekBar?.update(player.position, player.duration);
+  if (!seekBar?.isDragging) $("rTime").textContent = `${clock(player.position)} / ${clock(player.duration)}`;
   requestAnimationFrame(frame);
 }
 

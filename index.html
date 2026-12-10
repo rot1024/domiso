@@ -192,6 +192,7 @@
         <div id="kCents" class="tuner-cents"></div>
       </div>
       <canvas id="kGraph" class="tall"></canvas>
+      <input type="range" id="kSeek" class="seek" aria-label="再生位置" />
       <div id="kLyric" class="lyric-panel" hidden></div>
       <div class="message" id="kResult"></div>
       <button id="kReplay" class="secondary" hidden>リプレイ（自分の声とお手本を重ねて聴く）</button>
@@ -217,12 +218,17 @@
         <span id="rTime"></span>
       </header>
       <canvas id="rGraph" class="tall"></canvas>
+      <input type="range" id="rSeek" class="seek" aria-label="再生位置" />
       <div class="message" id="rMessage"></div>
       <div class="speed">
         <button id="rSlower">遅く</button>
         <button id="rSpeed">1.00倍</button>
         <button id="rFaster">速く</button>
       </div>
+      <details class="volumes" id="rVolumes" hidden>
+        <summary>音量</summary>
+        <div id="rVolumeRows"></div>
+      </details>
       <div class="controls">
         <button id="rRewind">⏪ 5秒</button>
         <button id="rPlay" class="primary">再生</button>

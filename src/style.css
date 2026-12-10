@@ -440,6 +440,13 @@ input[type="range"] {
   margin-bottom: 8px;
 }
 
+.seek {
+  display: block;
+  width: 100%;
+  margin: 4px 0 8px;
+  accent-color: var(--accent);
+}
+
 .volumes {
   margin-bottom: 8px;
   background: var(--panel);
