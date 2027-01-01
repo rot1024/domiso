@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { analyze } from "../src/karaoke/analyze";
-import { splitAtOnsets, syllableOnsets } from "../src/karaoke/syllables";
+import { analyze, joinConsonants, segment } from "../src/karaoke/analyze";
+import { syllableOnsets } from "../src/karaoke/syllables";
 import { midiToFreq } from "../src/theory";
 
 const SR = 22050;
@@ -42,9 +42,24 @@ describe("syllable onsets", () => {
     expect(analyze(x, SR).notes).toHaveLength(1);
   });
 
-  it("splitAtOnsets leaves pieces no shorter than the minimum", () => {
-    const notes = [{ start: 0, end: 1, midi: 60 }];
-    expect(splitAtOnsets(notes, [0.05, 0.5, 0.97])).toEqual([
+  it("takes a quiet consonant before a new pitch for no note, but a loud short note for one", () => {
+    const notes = [
+      { start: 0, end: 0.5, midi: 67 },
+      { start: 0.5, end: 0.62, midi: 67 },
+      { start: 0.62, end: 1, midi: 64 },
+    ];
+    const level = (db: number) => new Float64Array(100).fill(0).fill(db, 50, 62);
+    expect(joinConsonants(notes, level(-9), 0.01)).toEqual([{ start: 0, end: 0.62, midi: 67 }, notes[2]]);
+    expect(joinConsonants(notes, level(-1), 0.01)).toEqual(notes);
+  });
+
+  it("keeps a leap of an octave without an onset", () => {
+    const c = [...new Array(60).fill(60), ...new Array(60).fill(72), ...new Array(60).fill(74)];
+    expect(segment(c, 0, 0.01).map((n) => n.midi)).toEqual([60, 72, 74]);
+  });
+
+  it("leaves pieces no shorter than the minimum when notes are split at onsets", () => {
+    expect(segment(new Array(100).fill(60), 0, 0.01, [0.05, 0.5, 0.97])).toEqual([
       { start: 0, end: 0.5, midi: 60 },
       { start: 0.5, end: 1, midi: 60 },
     ]);

@@ -1,16 +1,6 @@
+import { createStore, useStore } from "./store";
 import type { Pattern } from "./theory";
 import type { Mode } from "./trainer";
-
-export const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-
-const SCREENS = ["home", "setup", "practice", "tuner", "karaokeSetup", "karaoke", "replay", "lesson"] as const;
-export type Screen = (typeof SCREENS)[number];
-
-/** Shows one screen and hides the rest. */
-export function showScreen(id: Screen) {
-  for (const s of SCREENS) $(s).hidden = s !== id;
-  window.scrollTo(0, 0);
-}
 
 export interface Prefs {
   voice: string;
@@ -60,7 +50,7 @@ export interface Prefs {
 
 const PREFS_KEY = "domiso:prefs";
 
-export const prefs: Prefs = {
+const store = createStore<Prefs>({
   voice: "high-male",
   mode: "unison",
   tolerance: 30,
@@ -93,10 +83,7 @@ export const prefs: Prefs = {
   latencyMs: 0,
   showContour: true,
   ...loadPrefs(),
-};
-
-/** Called after any preference changes through the controls below. */
-export const prefsListeners: (() => void)[] = [];
+});
 
 function loadPrefs(): Partial<Prefs> {
   try {
@@ -106,59 +93,15 @@ function loadPrefs(): Partial<Prefs> {
   }
 }
 
-export function savePrefs() {
+export const getPrefs = store.get;
+export const usePrefs = () => useStore(store);
+
+/** Changes preferences, and keeps them for the next visit. */
+export function setPrefs(patch: Partial<Prefs>) {
+  store.set(patch);
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PREFS_KEY, JSON.stringify(store.get()));
   } catch {
     // Storage may be unavailable (private mode); preferences just won't persist.
   }
-  prefsListeners.forEach((f) => f());
-}
-
-/** Renders a row of single-choice buttons bound to a preference. */
-export function choices<K extends keyof Prefs>(
-  container: HTMLElement,
-  key: K,
-  options: { value: Prefs[K]; label: string; sub?: string }[],
-) {
-  const render = () => {
-    container.replaceChildren(
-      ...options.map((o) => {
-        const b = document.createElement("button");
-        b.textContent = o.label;
-        if (o.sub) {
-          const s = document.createElement("small");
-          s.textContent = o.sub;
-          b.append(s);
-        }
-        b.classList.toggle("selected", prefs[key] === o.value);
-        b.onclick = () => {
-          prefs[key] = o.value;
-          savePrefs();
-        };
-        return b;
-      }),
-    );
-  };
-  render();
-  // The same preference can have controls on several screens; keep them all in sync.
-  prefsListeners.push(render);
-}
-
-type BoolKey = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
-
-export function checkbox(key: BoolKey, el = $<HTMLInputElement>(key)) {
-  el.checked = prefs[key];
-  el.onchange = () => {
-    prefs[key] = el.checked;
-    savePrefs();
-  };
-  prefsListeners.push(() => (el.checked = prefs[key]));
-}
-
-export function errorText(e: unknown): string {
-  console.error(e);
-  return e instanceof DOMException && e.name === "NotAllowedError"
-    ? "マイクの使用を許可してください。"
-    : `開始できませんでした: ${e instanceof Error ? e.message : e}`;
 }

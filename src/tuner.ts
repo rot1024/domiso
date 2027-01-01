@@ -1,66 +1,38 @@
 import type { PitchSample } from "./pitch";
 import { median } from "./pitch";
-import { drawSemitoneGrid, prepareCanvas, solfege } from "./graph";
-import { freqToMidi, midiName } from "./theory";
+import { drawSemitoneGrid, prepareCanvas } from "./graph";
+import { freqToMidi } from "./theory";
 const GRAPH_SECONDS = 8;
 /** Semitones visible above and below the center of the graph. */
 const HALF_SPAN = 6;
 
-/** Free-singing tuner: shows the nearest note and a scrolling pitch trace. */
+/** The nearest note to what is sung, and how far from it that is in cents. */
+export interface Reading {
+  note: number;
+  off: number;
+}
+
+/** Free-singing tuner: tells the nearest note and draws a scrolling pitch trace. */
 export class Tuner {
   private history: { time: number; midi: number | null }[] = [];
   private center: number | null = null;
   private now = 0;
-  private running = false;
 
-  constructor(
-    private els: { note: HTMLElement; cents: HTMLElement; needle: HTMLElement; zone: HTMLElement; canvas: HTMLCanvasElement },
-    private tolerance: number,
-  ) {}
+  constructor(private tolerance: number) {}
 
-  start() {
-    this.history = [];
-    this.center = null;
-    this.els.zone.style.width = `${(this.tolerance / 100) * 50}%`;
-    this.els.note.textContent = "–";
-    this.els.note.classList.add("idle");
-    this.els.cents.textContent = "声を出してください";
-    this.els.needle.style.opacity = "0";
-    this.running = true;
-    requestAnimationFrame(() => this.draw());
-  }
-
-  stop() {
-    this.running = false;
-  }
-
-  push(s: PitchSample) {
+  /** Takes a sample; null when there is no voice in it. */
+  push(s: PitchSample): Reading | null {
     this.now = s.time;
     const midi = s.freq === null ? null : freqToMidi(s.freq);
     this.history.push({ time: s.time, midi });
     while (this.history.length && s.time - this.history[0].time > GRAPH_SECONDS) this.history.shift();
-
-    const { note, cents, needle } = this.els;
-    if (midi === null) {
-      // Keep the last note on screen, dimmed, so it can still be read after you stop.
-      note.classList.add("idle");
-      needle.style.opacity = "0";
-      return;
-    }
-    const nearest = Math.round(midi);
-    const off = (midi - nearest) * 100;
-    note.textContent = solfege(nearest);
-    note.classList.remove("idle");
-    const rounded = Math.round(off);
-    cents.textContent = `${midiName(nearest)}  ${rounded === 0 ? "±" : rounded > 0 ? "+" : "−"}${Math.abs(rounded)}¢`;
-    needle.style.opacity = "1";
-    needle.style.left = `${50 + off / 2}%`;
-    needle.style.background = Math.abs(off) <= this.tolerance ? "var(--good)" : "var(--text)";
+    if (midi === null) return null;
+    const note = Math.round(midi);
+    return { note, off: (midi - note) * 100 };
   }
 
-  private draw() {
-    if (!this.running) return;
-    const { g, w, h, dpr } = prepareCanvas(this.els.canvas);
+  draw(canvas: HTMLCanvasElement) {
+    const { g, w, h, dpr } = prepareCanvas(canvas);
 
     // Follow the voice slowly so the grid doesn't jump with every wobble.
     const recent = this.history
@@ -96,6 +68,5 @@ export class Tuner {
       }
       prev = { x, m: p.midi };
     }
-    requestAnimationFrame(() => this.draw());
   }
 }

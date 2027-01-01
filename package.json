@@ -12,12 +12,19 @@
     "cli": "tsx cli/domiso.ts"
   },
   "dependencies": {
+    "@patdx/kuromoji": "^1.0.4",
+    "onnxruntime-web": "^1.31.1",
     "pitchy": "^4.1.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "smplr": "^1.1.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-basic-ssl": "^2.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",

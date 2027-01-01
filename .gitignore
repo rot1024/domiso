@@ -3,3 +3,5 @@ dist
 .venv/
 # Local scratch: benchmarks, separated audio, Python env, models. Never committed.
 tmp/
+# The phoneme model for the page, made by cli/lyrics/web_model.py.
+public/models/

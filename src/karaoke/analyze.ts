@@ -1,24 +1,22 @@
-import { PitchDetector } from "pitchy";
-import { freqToMidi } from "../theory";
-import { fixSubharmonic, median } from "../pitch";
+import { draftNotes, type Heard, type Lyrics } from "./align-lyrics";
+import { keptSinging, levelDb, percentile, piecesOf, semitoneSteps } from "./listen";
+import { trackPitch } from "./pyin";
 import type { SongNote } from "./song";
-import { splitAtOnsets, syllableOnsets } from "./syllables";
+import { syllableOnsets } from "./syllables";
 
 /** Analysis frame step in seconds. The contour is stored at this resolution. */
 export const HOP = 0.01;
-const FRAME = 1024;
-const MIN_FREQ = 70;
-const MAX_FREQ = 1200;
-// Lower than the live mic's 0.85: on separated vocals 0.85 drops about a third of the singing, while at 0.7
-// two independent separations still agree on 97% of frames.
-const MIN_CLARITY = 0.7;
+/** Frames whose loudness is below this share of the recording's loud level are not singing. */
+const QUIET_SHARE = 0.08;
+const QUIET_RMS = 0.005;
 /** Unvoiced gaps up to this long are bridged when the pitch on both sides is close. */
 const MAX_GAP_FRAMES = 8;
-/** A new note starts only when the pitch stays this far (semitones) from the current one... */
-const SWITCH_SEMIS = 0.65;
-/** ...for this many frames. Shorter excursions (vibrato, scoops) stay in the current note. */
-const SWITCH_FRAMES = 6;
 const MIN_NOTE_SEC = 0.08;
+/** A voiced consonant is shorter than this, and this much (dB) quieter than the vowels around it. */
+const CONSONANT_SEC = 0.15;
+const CONSONANT_DIP = 5;
+/** With lyrics, what is this much (dB) quieter than the singing usually is and has no words is left out. */
+const USUAL_BELOW = 5;
 
 export interface Analysis {
   /** MIDI pitch per frame (see `hop`), null where there is no voice. Not offset-corrected. */
@@ -29,66 +27,82 @@ export interface Analysis {
    * notes 0.23 % early, 0.4 s by 3 minutes.
    */
   hop: number;
-  /** Set when the notes were snapped to a beat grid. */
+  /** Set when beats were found (and the notes snapped to them, unless they follow lyrics). */
   tempo?: { bpm: number; beats: number[]; division: number };
   /** How far the whole recording sits from equal temperament (A=440), in cents. */
   offsetCents: number;
   notes: SongNote[];
 }
 
+export interface Options {
+  onProgress?: (ratio: number) => void;
+  /**
+   * Leaves out what is this many dB quieter than the singing usually is, such as a backing that was not
+   * fully removed between the lines. Without lyrics it is off unless given, as quiet verses would go too.
+   */
+  ignoreBelow?: number;
+}
+
 /** Turns a mono vocal recording into a pitch contour and semitone-quantized notes. */
-export function analyze(samples: Float32Array, sampleRate: number, onProgress?: (ratio: number) => void): Analysis {
-  const hop = Math.round(sampleRate * HOP) / sampleRate;
-  // A frame's pitch belongs to its window's middle: pad the front so index × hop is that time.
-  const pad = Math.round(FRAME / 2 / sampleRate / hop);
-  const raw = [...new Array<null>(pad).fill(null), ...detect(samples, sampleRate, onProgress)];
-  const contour = bridgeGaps(medianFilter(raw));
+export function analyze(samples: Float32Array, sampleRate: number, options: Options = {}): Analysis {
+  const { raw, hopSamples, hop } = track(samples, sampleRate, options);
+  let contour = raw;
+  const loud = loudFrames(samples, sampleRate, hopSamples, raw.length);
+  contour = contour.map((m, i) => (loud[i] ? m : null));
+  const level = levelDb(samples, sampleRate, hopSamples, contour.length);
+  if (options.ignoreBelow !== undefined) {
+    const on = keptSinging(contour, level, hop, options.ignoreBelow);
+    contour = contour.map((m, i) => (on[i] ? m : null));
+  }
+  contour = bridgeGaps(contour);
   const offsetCents = tuningOffset(contour);
   // Pitch alone joins a repeated note into one; syllable onsets split it where it is sung again.
-  const notes = splitAtOnsets(segment(contour, offsetCents / 100, hop), syllableOnsets(samples, sampleRate));
-  return { contour: contour.map((m) => (m === null ? null : Math.round(m * 100) / 100)), hop, offsetCents, notes };
+  const sung = segment(contour, offsetCents / 100, hop, syllableOnsets(samples, sampleRate));
+  const notes = joinConsonants(sung, level, hop);
+  return { contour: contour.map(round2), hop, offsetCents, notes };
 }
 
-function detect(samples: Float32Array, sampleRate: number, onProgress?: (ratio: number) => void): (number | null)[] {
-  const hop = Math.round(sampleRate * HOP);
-  const detector = PitchDetector.forFloat32Array(FRAME);
-  const frames = Math.max(0, Math.floor((samples.length - FRAME) / hop) + 1);
+/**
+ * Like analyze, but with a note (or more) for every syllable of the lyrics, placed where a phoneme model
+ * heard it. `doubts` has the index of every note that may be wrong, and why.
+ */
+export function analyzeWithLyrics(
+  samples: Float32Array,
+  sampleRate: number,
+  lyrics: Lyrics,
+  heard: Heard,
+  options: Options = {},
+): Analysis & { lines: { start: number; end: number; text: string }[]; doubts: { note: number; why: "time" | "pitch" }[] } {
+  const { raw, hopSamples, hop } = track(samples, sampleRate, options);
+  if (raw.every((m) => m === null)) throw new Error("声が見つかりませんでした");
+  const offsetCents = tuningOffset(raw);
+  const level = levelDb(samples, sampleRate, hopSamples, raw.length);
+  const flat = raw.map((m) => (m === null ? null : m - offsetCents / 100));
+  const draft = draftNotes(flat, level, hop, lyrics, heard, options.ignoreBelow ?? USUAL_BELOW);
+  const contour = raw.map((m, i) => (draft.singing[i] ? round2(m) : null));
+  return { contour, hop, offsetCents, notes: draft.notes, lines: draft.lines, doubts: draft.doubts };
+}
 
-  // The voice threshold adapts to the recording: a fraction of its loud level, above the noise floor.
-  const rms = new Float32Array(frames);
-  for (let i = 0; i < frames; i++) {
+const round2 = (m: number | null) => (m === null ? null : Math.round(m * 100) / 100);
+
+function track(samples: Float32Array, sampleRate: number, { onProgress }: Options) {
+  const hopSamples = Math.round(sampleRate * HOP);
+  return { raw: trackPitch(samples, sampleRate, hopSamples, onProgress), hopSamples, hop: hopSamples / sampleRate };
+}
+
+/** The voice threshold adapts to the recording: a fraction of its loud level, above the noise floor. */
+function loudFrames(samples: Float32Array, sampleRate: number, hopSamples: number, frames: number): boolean[] {
+  const half = Math.round(sampleRate * 0.015);
+  const rms = Float32Array.from({ length: frames }, (_, i) => {
     let sum = 0;
-    for (let j = i * hop, end = j + FRAME; j < end; j++) sum += samples[j] * samples[j];
-    rms[i] = Math.sqrt(sum / FRAME);
-  }
-  const sorted = Float32Array.from(rms).sort();
-  const loud = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
-  const threshold = Math.max(0.005, loud * 0.08);
-
-  const out: (number | null)[] = new Array(frames).fill(null);
-  for (let i = 0; i < frames; i++) {
-    if (rms[i] < threshold) continue;
-    const frame = samples.subarray(i * hop, i * hop + FRAME);
-    const [freq, clarity] = detector.findPitch(frame, sampleRate);
-    if (clarity >= MIN_CLARITY && freq >= MIN_FREQ && freq <= MAX_FREQ) {
-      out[i] = freqToMidi(fixSubharmonic(frame, sampleRate, freq));
-    }
-    if (onProgress && i % 500 === 0) onProgress(i / frames);
-  }
-  return out;
-}
-
-/** 5-frame median over voiced neighbours, to remove isolated octave errors. */
-function medianFilter(xs: (number | null)[]): (number | null)[] {
-  return xs.map((x, i) => {
-    if (x === null) return null;
-    const win: number[] = [];
-    for (let j = i - 2; j <= i + 2; j++) {
-      const v = xs[j];
-      if (v !== undefined && v !== null) win.push(v);
-    }
-    return median(win);
+    const a = Math.max(0, i * hopSamples - half);
+    const b = Math.min(samples.length, i * hopSamples + half);
+    for (let j = a; j < b; j++) sum += samples[j] * samples[j];
+    return Math.sqrt(sum / Math.max(1, b - a));
   });
+  const sorted = Float32Array.from(rms).sort();
+  const threshold = Math.max(QUIET_RMS, (sorted[Math.floor(sorted.length * 0.95)] ?? 0) * QUIET_SHARE);
+  return Array.from(rms, (x) => x >= threshold);
 }
 
 function bridgeGaps(xs: (number | null)[]): (number | null)[] {
@@ -124,83 +138,50 @@ export function tuningOffset(contour: (number | null)[]): number {
   return Math.round((Math.atan2(s, c) / (2 * Math.PI)) * 100);
 }
 
-/** Splits voiced runs into notes with hysteresis, then snaps each note to a semitone. */
-export function segment(contour: (number | null)[], offsetSemis: number, hop = HOP): SongNote[] {
-  const notes: SongNote[] = [];
-  let start = -1;
-  let cur = 0;
-  let away = 0;
-  const close = (end: number) => {
-    if (start < 0) return;
-    const pitches = contour.slice(start, end).filter((m): m is number => m !== null);
-    if (pitches.length && (end - start) * hop >= MIN_NOTE_SEC) {
-      notes.push({ start: start * hop, end: end * hop, midi: Math.round(median(pitches) - offsetSemis) });
-    }
-    start = -1;
-  };
-
-  for (let i = 0; i <= contour.length; i++) {
-    const m = contour[i];
-    if (m === null || m === undefined) {
-      close(i);
-      away = 0;
-      continue;
-    }
-    const x = m - offsetSemis;
-    if (start < 0) {
-      start = i;
-      cur = Math.round(x);
-      away = 0;
-      continue;
-    }
-    if (Math.abs(x - cur) > SWITCH_SEMIS) {
-      away++;
-      if (away >= SWITCH_FRAMES) {
-        const boundary = i - away + 1;
-        close(boundary);
-        start = boundary;
-        // The latest frames are closest to where a glide is heading.
-        cur = Math.round(median(contour.slice(i - 2, i + 1).map((v) => v! - offsetSemis)));
-        away = 0;
-      }
-    } else {
-      away = 0;
-    }
-  }
-
-  // Re-joining same-pitch neighbours separated only by a breath-free blip keeps long notes whole.
-  const merged: SongNote[] = [];
-  for (const n of absorbPassingNotes(notes)) {
-    const last = merged[merged.length - 1];
-    if (last && last.midi === n.midi && n.start - last.end < 0.03) last.end = n.end;
-    else merged.push({ ...n });
-  }
-  return merged;
+/**
+ * A voiced consonant (m, n, …) before a new pitch starts its syllable on the old one, which looks like a
+ * short note sung again. It is no note of its own: the note before lasts until the new pitch.
+ */
+export function joinConsonants(notes: SongNote[], level: Float64Array, hop: number): SongNote[] {
+  const loud = (n: SongNote) => percentile(level.subarray(Math.round(n.start / hop), Math.round(n.end / hop)), 0.5);
+  const out: SongNote[] = [];
+  notes.forEach((n, i) => {
+    const prev = out[out.length - 1];
+    const next = notes[i + 1];
+    const between =
+      prev && next && prev.midi === n.midi && next.midi !== n.midi && n.start - prev.end < hop / 2 && next.start - n.end < hop / 2;
+    if (between && n.end - n.start < CONSONANT_SEC && loud(n) < Math.min(loud(prev), loud(next)) - CONSONANT_DIP) prev.end = n.end;
+    else out.push({ ...n });
+  });
+  return out;
 }
 
-const PASSING_SEC = 0.15;
-
 /**
- * Glides between notes leave short notes behind: one in between two pitches, or a scoop just below
- * (or above) the first note of a phrase. Those belong to the note that follows.
+ * Splits voiced runs into notes, each on a semitone: where a syllable starts (`onsets`, in seconds), and
+ * where the pitch goes to another one to stay.
  */
-function absorbPassingNotes(notes: SongNote[]): SongNote[] {
-  const out: SongNote[] = [];
-  for (let i = 0; i < notes.length; i++) {
-    const n = notes[i];
-    const next = notes[i + 1];
-    const prev = out[out.length - 1];
-    const joinsNext = next && next.start - n.end < 0.02;
-    const joinsPrev = prev && n.start - prev.end < 0.02;
-    if (n.end - n.start < PASSING_SEC && joinsNext) {
-      const between = joinsPrev && (n.midi - prev.midi) * (next.midi - n.midi) > 0;
-      const scoop = !joinsPrev && Math.abs(n.midi - next.midi) <= 2;
-      if (between || scoop) {
-        next.start = n.start;
-        continue;
-      }
+export function segment(contour: (number | null)[], offsetSemis: number, hop = HOP, onsets: number[] = []): SongNote[] {
+  const flat = contour.map((m) => (m === null ? null : m - offsetSemis));
+  // Syllables as [from, to) in frames: voiced runs, cut at the onsets inside them.
+  const least = Math.round(MIN_NOTE_SEC / hop);
+  const at = onsets.map((t) => Math.round(t / hop));
+  const syllables: [number, number][] = [];
+  for (let i = 0; i < flat.length; i++) {
+    if (flat[i] === null) continue;
+    let to = i;
+    while (to < flat.length && flat[to] !== null) to++;
+    let from = i;
+    for (const o of at) {
+      if (o <= from + least || o >= to - least) continue;
+      syllables.push([from, o]);
+      from = o;
     }
-    out.push(n);
+    syllables.push([from, to]);
+    i = to;
   }
-  return out;
+  const steps = semitoneSteps(flat, syllables.map(([from]) => from), hop);
+  return syllables
+    .filter(([from, to]) => to - from >= least)
+    .flatMap(([from, to]) => piecesOf(steps, from, to, hop))
+    .map((p) => ({ start: p.from * hop, end: p.to * hop, midi: p.midi }));
 }

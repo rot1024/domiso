@@ -1,34 +1,21 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SeekBar } from "../src/karaoke/controls";
+import { Seek, Time } from "../src/controls";
+import type { KaraokePlayer } from "../src/karaoke/player";
 
-/** A range input stand-in: just the fields the seek bar sets and the handlers it installs. */
-function fakeRange() {
-  return { min: "", max: "", step: "", value: "", oninput: null as null | (() => void), onchange: null as null | (() => void) };
-}
+const player = { position: 72.54, duration: 200 } as KaraokePlayer;
+const html = (dragged: number | null) =>
+  renderToStaticMarkup(createElement(Seek, { player, dragged, onDrag: () => {} })) + renderToStaticMarkup(createElement(Time, { player, dragged }));
 
-describe("SeekBar", () => {
-  it("follows playback, holds still while dragged, and seeks on release", () => {
-    const el = fakeRange();
-    const seeks: number[] = [];
-    const previews: number[] = [];
-    const bar = new SeekBar(el as unknown as HTMLInputElement, (t) => seeks.push(t), (t) => previews.push(t));
+describe("Seek", () => {
+  it("follows playback", () => {
+    expect(html(null)).toContain('value="72.5"');
+    expect(html(null)).toContain("1:12 / 3:20");
+  });
 
-    bar.update(12.5, 200);
-    expect(el.max).toBe("200");
-    expect(el.value).toBe("12.5");
-
-    el.value = "90";
-    el.oninput!();
-    expect(bar.isDragging).toBe(true);
-    expect(previews).toEqual([90]);
-    bar.update(13, 200); // playback moves on, the thumb stays where the finger is
-    expect(el.value).toBe("90");
-    expect(seeks).toEqual([]);
-
-    el.onchange!();
-    expect(seeks).toEqual([90]);
-    expect(bar.isDragging).toBe(false);
-    bar.update(90.1, 200);
-    expect(el.value).toBe("90.1");
+  it("stays where the finger is while dragged, and shows that time", () => {
+    expect(html(90)).toContain('value="90"');
+    expect(html(90)).toContain("1:30 / 3:20");
   });
 });

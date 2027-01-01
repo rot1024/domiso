@@ -15,7 +15,40 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The phoneme model for lyrics is too big for the repository, so it is kept in a release, named after what
+  # makes it: it is made only when that changes. Only this job may write to the repository.
+  model:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.find.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: find
+        run: |
+          tag="phonemes-${HASH:0:12}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # A draft is what an upload that was cut off leaves.
+          if [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = false ]; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HASH: ${{ hashFiles('cli/lyrics/web_model.py', 'cli/lyrics/phonemes.py', 'cli/lyrics/uv.lock') }}
+      - if: steps.find.outputs.found != 'true'
+        uses: astral-sh/setup-uv@v10.4.2
+      - if: steps.find.outputs.found != 'true'
+        run: |
+          uv run --locked --project cli/lyrics --group web python cli/lyrics/web_model.py "$RUNNER_TEMP/hubert" "$RUNNER_TEMP/model"
+          gh release create "$TAG" "$RUNNER_TEMP"/model/* --target "$GITHUB_SHA" --latest=false \
+            --title "Phoneme model for the page ($TAG)" --notes-file "$RUNNER_TEMP/model/NOTICE.txt"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.find.outputs.tag }}
+
   build:
+    needs: model
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,6 +59,10 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: gh release download "$TAG" --dir public/models
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.model.outputs.tag }}
       - run: pnpm build
       - uses: actions/upload-pages-artifact@v3
         with:

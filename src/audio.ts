@@ -5,9 +5,20 @@ let ctx: AudioContext | null = null;
 let sound: Sound | null = null;
 let tracker: PitchTracker | null = null;
 
+export interface Audio {
+  ctx: AudioContext;
+  sound: Sound;
+  tracker: PitchTracker;
+}
+
 /** Must run inside a tap: iOS only allows audio and speech started from a user gesture. */
-export async function openAudio(): Promise<{ ctx: AudioContext; sound: Sound; tracker: PitchTracker }> {
+export async function openAudio(): Promise<Audio> {
   const { ctx, sound } = await openPlayback();
+  // A microphone that was unplugged or taken away stays silent; open it anew.
+  if (tracker?.stream.getTracks().some((t) => t.readyState === "ended")) {
+    tracker.close();
+    tracker = null;
+  }
   tracker ??= await PitchTracker.open(ctx);
   return { ctx, sound, tracker };
 }
@@ -46,3 +57,11 @@ document.addEventListener("visibilitychange", () => {
   // The lock is released whenever the page is hidden; take it again on return.
   if (document.visibilityState === "visible" && wantWakeLock) void acquire();
 });
+
+/** What to tell someone when audio could not be opened. */
+export function audioError(e: unknown): string {
+  console.error(e);
+  return e instanceof DOMException && e.name === "NotAllowedError"
+    ? "マイクの使用を許可してください。"
+    : `開始できませんでした: ${e instanceof Error ? e.message : e}`;
+}

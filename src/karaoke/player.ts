@@ -124,11 +124,11 @@ export class KaraokePlayer {
    * The reference notes after the octave shift, in the recording's own tuning (midi may be fractional):
    * singing along with a recording that sits 15 cents sharp shouldn't be marked 15 cents off.
    */
-  readonly notes: SongNote[];
-  readonly stats: NoteStat[];
+  notes: SongNote[] = [];
+  stats: NoteStat[] = [];
   /** Each note's movable-do name (ド, ミ♭, …) and the syllable sung for it. */
-  readonly names: string[];
-  readonly syllables: Syllable[];
+  names: string[] = [];
+  syllables: Syllable[] = [];
   /** The singer's pitch over song time. */
   trace: { t: number; midi: number | null }[] = [];
   onEnd: () => void = () => {};
@@ -155,16 +155,11 @@ export class KaraokePlayer {
 
   constructor(
     private ctx: AudioContext,
-    readonly song: Song,
+    public song: Song,
     tracks: Tracks,
     private opts: PlayerOptions,
   ) {
-    const shift = 12 * opts.octave + song.offsetCents / 100;
-    this.notes = song.notes.map((n) => ({ ...n, midi: n.midi + shift }));
-    this.stats = this.notes.map(() => ({ total: 0, hit: 0, devSum: 0, devCount: 0 }));
-    const dos = notesDo(song, !!opts.fixedDo);
-    this.names = song.notes.map((n, i) => solfa(n.midi, dos[i]));
-    this.syllables = song.notes.map((n, i) => syllable(n.midi, dos[i]));
+    this.takeNotes();
     this.speedValue = opts.speed;
     this.volumes = { ...opts.volumes };
 
@@ -184,6 +179,33 @@ export class KaraokePlayer {
     const guide = play.melody || (play.voice && !tracks.voice && !originalOn && !play.solfa);
     this.melodyOn = guide && !opts.solfaGuide;
     this.solfaOn = !!play.solfa || (guide && !!opts.solfaGuide);
+  }
+
+  private takeNotes() {
+    const { song, opts } = this;
+    const shift = 12 * opts.octave + song.offsetCents / 100;
+    this.notes = song.notes.map((n) => ({ ...n, midi: n.midi + shift }));
+    this.stats = this.notes.map(() => ({ total: 0, hit: 0, devSum: 0, devCount: 0 }));
+    const dos = notesDo(song, !!opts.fixedDo);
+    this.names = song.notes.map((n, i) => solfa(n.midi, dos[i]));
+    this.syllables = song.notes.map((n, i) => syllable(n.midi, dos[i]));
+  }
+
+  /** Goes on with corrected notes of the same song, during playback too. Scores start over. */
+  setSong(song: Song) {
+    const was = { notes: this.notes, syllables: this.syllables };
+    this.song = song;
+    this.takeNotes();
+    const same =
+      was.notes.length === this.notes.length &&
+      was.notes.every((n, i) => {
+        const m = this.notes[i];
+        return n.start === m.start && n.end === m.end && n.midi === m.midi && was.syllables[i] === this.syllables[i];
+      });
+    if (same || !this.playing) return; // words alone change nothing of what is heard
+    if (this.melodyOut) this.startMelody();
+    if (this.solfaOut) this.startSolfa();
+    this.tick();
   }
 
   private addTrack(kind: ActiveTrack["kind"], el: HTMLAudioElement, offset: number, gain: number, pan = 0, rate = 1) {
@@ -294,6 +316,7 @@ export class KaraokePlayer {
     this.anchor = { ctx: this.ctx.currentTime, pos: this.pausedAt };
     for (const t of this.active) {
       t.el.playbackRate = this.speedValue * t.rate;
+      if (this.isOver(t, this.pausedAt)) continue; // playing it would start it over
       t.el.currentTime = t.offset + this.pausedAt * t.rate;
       void t.el.play();
     }
@@ -301,6 +324,11 @@ export class KaraokePlayer {
     if (this.solfaOn) this.startSolfa();
     this.timer = window.setInterval(() => this.tick(), 100);
     this.tick();
+  }
+
+  /** Whether a track is shorter than the song and has nothing left to play at song time `pos`. */
+  private isOver(t: ActiveTrack, pos: number): boolean {
+    return t.offset + pos * t.rate >= t.el.duration; // false while the duration is not known (NaN)
   }
 
   /** (Re)creates the melody bus; anything already scheduled on the old one goes silent with it. */
@@ -402,12 +430,14 @@ export class KaraokePlayer {
    * bars wait for it) and pulls the other tracks back in line when they wander.
    */
   private syncToMedia() {
-    const master = this.active[0];
+    // A track that has ended stands still: following it would hold the song there.
+    const on = this.active.filter((t) => !t.el.ended && !this.isOver(t, this.position));
+    const master = on[0];
     if (!master || !this.playing) return;
     const songPos = (t: ActiveTrack) => (t.el.currentTime - t.offset) / t.rate;
     const mediaPos = songPos(master);
     if (Math.abs(mediaPos - this.position) > 0.03) this.anchor = { ctx: this.ctx.currentTime, pos: mediaPos };
-    for (const t of this.active.slice(1)) {
+    for (const t of on.slice(1)) {
       if (Math.abs(songPos(t) - mediaPos) > RESYNC_SEC) t.el.currentTime = t.offset + mediaPos * t.rate;
     }
   }

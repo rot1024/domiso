@@ -1,4 +1,3 @@
-import type { SongNote } from "./song";
 import { onsetEnvelope, onsetTime } from "./tempo";
 
 /** An onset counts when its flux rises this far (envelope SDs) above the local mean... */
@@ -44,21 +43,6 @@ export function syllableOnsets(samples: Float32Array, rate: number): number[] {
     }
     if (out.length && t - out[out.length - 1] < MIN_GAP) continue;
     out.push(t);
-  }
-  return out;
-}
-
-/** Splits notes where a new syllable starts inside them, so a repeated pitch is sung (and shown) again. */
-export function splitAtOnsets(notes: SongNote[], onsets: number[], minPart = 0.08): SongNote[] {
-  const out: SongNote[] = [];
-  for (const n of notes) {
-    let start = n.start;
-    for (const o of onsets) {
-      if (o <= start + minPart || o >= n.end - minPart) continue;
-      out.push({ start, end: o, midi: n.midi });
-      start = o;
-    }
-    out.push({ start, end: n.end, midi: n.midi });
   }
   return out;
 }

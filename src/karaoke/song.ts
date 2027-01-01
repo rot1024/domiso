@@ -10,6 +10,18 @@ export interface SongNote {
    * new pitch; an empty or missing lyric means none is known.
    */
   lyric?: string;
+  /** What may be wrong with a transcribed note, until someone has corrected it. */
+  doubt?: Doubt[];
+}
+
+export type Doubt = "time" | "pitch";
+
+/** Notes with the doubts that came with their transcription. */
+export function withDoubts(notes: SongNote[], doubts: { note: number; why: Doubt }[] = []): SongNote[] {
+  return notes.map((n, i) => {
+    const doubt = doubts.filter((d) => d.note === i).map((d) => d.why);
+    return doubt.length ? { ...n, doubt } : n;
+  });
 }
 
 /** A line of lyrics as displayed (with kanji), over the song time it is sung in. */
@@ -31,6 +43,8 @@ export interface Song {
   format: "domiso-karaoke";
   version: 1;
   title: string;
+  /** Set once notes were corrected by hand: takes and practice plans made before stay with the song (see songKey). */
+  key?: string;
   /** File name of the audio this was made from, to warn when opened with a different file. */
   audioName: string;
   /**
@@ -44,7 +58,7 @@ export interface Song {
   instFile?: string;
   /** File name of the original song cut to the same timeline, when the CLI made one. */
   originalFile?: string;
-  /** Detected tempo and beat times (seconds); notes are snapped to `division` cells per beat. */
+  /** Detected tempo and beat times (seconds); notes are snapped to `division` cells per beat, unless they follow lyrics. */
   tempo?: { bpm: number; beats: number[]; division: number };
   /** Keys set by hand (movable do follows them); absent means detect them from the notes. */
   keys?: KeySpan[];
@@ -78,7 +92,7 @@ export function parseSong(text: string): Song {
   if (d?.format !== "domiso-karaoke") throw new Error("domiso の解析データではありません");
   if (d.version !== 1) throw new Error(`対応していないバージョンです (${d.version})`);
   if (!Array.isArray(d.notes) || !Array.isArray(d.contour)) throw new Error("解析データが壊れています");
-  for (const k of ["vocalsFile", "instFile", "originalFile"]) {
+  for (const k of ["key", "vocalsFile", "instFile", "originalFile"]) {
     if (d[k] !== undefined && typeof d[k] !== "string") throw new Error("解析データが壊れています");
   }
   if (d.audioStart !== undefined && typeof d.audioStart !== "number") throw new Error("解析データが壊れています");
@@ -97,6 +111,7 @@ export function parseSong(text: string): Song {
       throw new Error("解析データが壊れています");
     }
     if (n.lyric !== undefined && typeof n.lyric !== "string") throw new Error("解析データが壊れています");
+    if (n.doubt !== undefined && !Array.isArray(n.doubt)) throw new Error("解析データが壊れています");
   }
   for (const k of ["lyrics", "sections"]) {
     const list = d[k];

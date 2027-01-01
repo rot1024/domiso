@@ -21,9 +21,9 @@ export interface Take {
   score: number;
 }
 
-/** Identifies a song across sessions: the same analysis gives the same key. */
+/** Identifies a song across sessions: the same analysis gives the same key, also after it was corrected by hand. */
 export function songKey(song: Song): string {
-  return `${song.title}|${song.duration.toFixed(1)}|${song.notes.length}`;
+  return song.key ?? `${song.title}|${song.duration.toFixed(1)}|${song.notes.length}`;
 }
 
 /**

@@ -1,0 +1,21 @@
+# Stem Fission, which takes a song apart into the singing and the backing. `pnpm cli` runs separate.py
+# through `uv run`, which installs this environment on first use.
+[project]
+name = "domiso-stem-fission"
+version = "0.1.0"
+description = "Vocal separation (Stem Fission) for the domiso CLI"
+requires-python = ">=3.12,<3.13"
+dependencies = ["stem-fission", "torch>=2.11"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+stem-fission = { git = "https://github.com/facebookresearch/stem-fission", rev = "68b464ecb92f6d6b60747e52a46279b77e401db5" }
+# PyPI has CUDA builds of PyTorch for Linux only.
+torch = { index = "pytorch-cu132", marker = "sys_platform == 'win32'" }
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true

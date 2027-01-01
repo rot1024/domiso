@@ -1,17 +1,40 @@
-import { analyze } from "./analyze";
+import type { Heard, Lyrics } from "./align-lyrics";
+import { analyze, analyzeWithLyrics } from "./analyze";
 import { applyGrid } from "./grid";
 import { detectBeats } from "./tempo";
 
+export interface AnalysisRequest {
+  samples: Float32Array;
+  sampleRate: number;
+  /** Makes a note for every syllable, as in analyzeWithLyrics. */
+  sung?: { lyrics: Lyrics; heard: Heard };
+  /** The backing at the same rate and on the same timeline: its drums and bass mark the beat more clearly. */
+  backing?: Float32Array;
+}
+
 // Typed loosely: the project compiles against the DOM lib, not the WebWorker one.
 const scope = self as unknown as {
-  onmessage: (e: MessageEvent<{ samples: Float32Array; sampleRate: number }>) => void;
+  onmessage: (e: MessageEvent<AnalysisRequest>) => void;
   postMessage: (m: unknown) => void;
 };
 
+function work({ samples, sampleRate, sung, backing }: AnalysisRequest) {
+  const options = { onProgress: (ratio: number) => scope.postMessage({ type: "progress", ratio }) };
+  const result = sung
+    ? analyzeWithLyrics(samples, sampleRate, sung.lyrics, sung.heard, options)
+    : analyze(samples, sampleRate, options);
+  // Without the backing, the syllables of the voice usually carry the beat well enough.
+  const song = backing ? samples.map((x, i) => x + (backing[i] ?? 0)) : samples;
+  const grid = applyGrid(result.notes, detectBeats(song, sampleRate), samples.length / sampleRate, "16");
+  if (!grid) return result;
+  // Cells would swallow syllables sung faster than the grid, and their lyrics with them.
+  return { ...result, notes: sung ? result.notes : grid.notes, tempo: grid.tempo };
+}
+
 scope.onmessage = (e) => {
-  const { samples, sampleRate } = e.data;
-  const result = analyze(samples, sampleRate, (ratio) => scope.postMessage({ type: "progress", ratio }));
-  // Only the voice is at hand here; its syllables usually carry the beat well enough.
-  const grid = applyGrid(result.notes, detectBeats(samples, sampleRate), samples.length / sampleRate, "16");
-  scope.postMessage({ type: "done", result: grid ? { ...result, notes: grid.notes, tempo: grid.tempo } : result });
+  try {
+    scope.postMessage({ type: "done", result: work(e.data) });
+  } catch (error) {
+    scope.postMessage({ type: "error", message: error instanceof Error ? error.message : String(error) });
+  }
 };
