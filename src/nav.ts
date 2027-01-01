@@ -11,7 +11,7 @@ import type { Settings } from "./trainer";
  * start only from a tap, and by the time a new screen is there, the tap is over.
  */
 export type View =
-  | { id: "home" | "setup" | "karaokeSetup" | "transcribe" }
+  | { id: "home" | "songs" | "growth" | "settings" | "setup" | "karaokeSetup" | "transcribe" }
   | { id: "practice"; audio: Audio; settings: Settings }
   | { id: "tuner"; audio: Audio }
   | { id: "karaoke"; start: SingStart }

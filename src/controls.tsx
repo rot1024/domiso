@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { MAX_SPEED, MIN_SPEED, type Channel, type KaraokePlayer } from "./karaoke/player";
+import { go, type View } from "./nav";
 import { getPrefs, setPrefs, usePrefs, type Prefs } from "./prefs";
 
 /** Runs on every frame while the component is there. */
@@ -25,6 +26,17 @@ export function useLive<T extends string | number | boolean | object | null>(rea
     set(() => now);
   });
   return value;
+}
+
+/** The way to the screen this one belongs to. */
+export function Back({ to, children }: { to: "home" | "songs"; children: ReactNode }) {
+  return (
+    <header className="screen-head">
+      <button className="back" onClick={() => go({ id: to } satisfies View)}>
+        ‹ {children}
+      </button>
+    </header>
+  );
 }
 
 /** A row of single-choice buttons for a preference. */

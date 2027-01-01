@@ -1,96 +1,97 @@
-import { useEffect, useLayoutEffect, useState } from "react";
-import { audioError, openAudio } from "./audio";
+import { useEffect, useLayoutEffect } from "react";
 import { Practice, Setup } from "./Drill";
+import { Growth } from "./Growth";
 import { Edit } from "./karaoke/Edit";
 import { KaraokeSetup } from "./karaoke/KaraokeSetup";
 import { Lesson } from "./karaoke/Lesson";
-import { openFiles } from "./karaoke/library";
+import { getLibrary, openFiles, openLast } from "./karaoke/library";
 import { Replay } from "./karaoke/Replay";
 import { Sing } from "./karaoke/Sing";
-import { dropFiles, Transcribe } from "./karaoke/TranscribeScreen";
-import { currentView, go, useView } from "./nav";
-import { setPrefs } from "./prefs";
-import { MODES, type Mode } from "./trainer";
+import { addFiles, Transcribe } from "./karaoke/TranscribeScreen";
+import { currentView, go, useView, type View } from "./nav";
+import { loadRecords } from "./progress/records";
+import { Settings } from "./Settings";
+import { Songs } from "./Songs";
+import { Today } from "./Today";
 import { TunerScreen } from "./TunerScreen";
+import { isWide, useWide } from "./wide";
 
 export function App() {
   const view = useView();
+  const wide = useWide();
   // Before the effects of the new screen, which may scroll to a place of their own.
   useLayoutEffect(() => void window.scrollTo(0, 0), [view]);
+  // The bar of the browser takes the colour of the screen.
+  useLayoutEffect(() => {
+    const { backgroundColor } = getComputedStyle(document.body);
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", backgroundColor);
+  }, [view]);
   useEffect(watchDrops, []);
+  useEffect(() => {
+    void loadRecords();
+    void openLast();
+  }, []);
+  const tab = TAB_OF[view.id];
+  // Made narrow, the window shows the list alone again until a song is chosen.
+  const songOpen = view.id === "karaokeSetup" || (wide && view.id === "songs");
   return (
     <>
-      {view.id === "home" && <Home />}
+      {view.id === "home" && <Today />}
+      {(view.id === "songs" || (wide && tab === "songs")) && <Songs beside={wide} songOpen={songOpen} />}
+      {view.id === "growth" && <Growth />}
+      {view.id === "settings" && <Settings />}
       {view.id === "setup" && <Setup />}
       {view.id === "practice" && <Practice audio={view.audio} settings={view.settings} />}
       {view.id === "tuner" && <TunerScreen audio={view.audio} />}
       {/* These two stay, hidden, as they hold what was filled in and go on working. */}
-      <KaraokeSetup hidden={view.id !== "karaokeSetup"} />
+      <KaraokeSetup hidden={!songOpen} />
       <Transcribe hidden={view.id !== "transcribe"} />
       {view.id === "karaoke" && <Sing start={view.start} />}
       {view.id === "replay" && <Replay take={view.take} />}
       {view.id === "lesson" && <Lesson start={view.start} />}
       {view.id === "edit" && <Edit start={view.start} />}
+      {tab && <Tabs current={tab} />}
     </>
   );
 }
 
-function Home() {
-  const [error, setError] = useState("");
-  const openTuner = async () => {
-    setError("");
-    try {
-      go({ id: "tuner", audio: await openAudio() });
-    } catch (e) {
-      setError(audioError(e));
-    }
-  };
+const TABS = [
+  ["home", "今日"],
+  ["songs", "曲"],
+  ["growth", "伸び"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
+/** The screens with the tabs; those for singing and correcting have the whole window to themselves. */
+const TAB_OF: Partial<Record<View["id"], Tab>> = {
+  home: "home",
+  settings: "home",
+  setup: "home",
+  songs: "songs",
+  karaokeSetup: "songs",
+  transcribe: "songs",
+  growth: "growth",
+};
+
+function Tabs({ current }: { current: Tab }) {
   return (
-    <main id="home" className="screen">
-      <h1>ドミソ音感トレーナー</h1>
-      <section>
-        <h2>ドミソ練習</h2>
-        <div className="modes">
-          {(Object.keys(MODES) as Mode[]).map((mode) => (
-            <button
-              key={mode}
-              onClick={() => {
-                setPrefs({ mode });
-                go({ id: "setup" });
-              }}
-            >
-              {MODES[mode].label}
-              <small>{MODES[mode].description}</small>
-            </button>
-          ))}
-        </div>
-      </section>
-      <section>
-        <h2>そのほか</h2>
-        <div className="modes">
-          <button onClick={openTuner}>
-            チューナー<small>声の音程を見る</small>
-          </button>
-          <button onClick={() => go({ id: "karaokeSetup" })}>
-            カラオケ<small>曲に合わせて歌う・苦手フレーズの練習</small>
-          </button>
-          <button onClick={() => go({ id: "transcribe" })}>
-            採譜<small>声だけの音声から音符を作り、聴いて直す</small>
-          </button>
-        </div>
-      </section>
-      <p className="error">{error}</p>
-    </main>
+    <nav className="tabs" aria-label="メイン">
+      {TABS.map(([id, label]) => (
+        <button key={id} aria-current={id === current ? "page" : undefined} onClick={() => go({ id })}>
+          {label}
+        </button>
+      ))}
+    </nav>
   );
 }
 
 /**
- * Files dropped on the page open like ファイルを開く: on the カラオケ setup screen, or from the top page (which then
- * moves to it); on the 採譜 screen they are what to transcribe. Elsewhere, such as while singing, a drop is ignored
- * rather than letting the browser navigate away to the file.
+ * Files dropped on the page open like those picked on it: tracks join the song on its own screen, and from elsewhere
+ * they are a song to add. While singing or correcting, a drop is ignored rather than letting the browser navigate away
+ * to the file.
  */
 function watchDrops() {
-  const accepts = () => ["karaokeSetup", "home", "transcribe"].includes(currentView().id);
+  const accepts = () => currentView().id in TAB_OF;
   const highlight = (on: boolean) => document.body.classList.toggle("dropping", on);
   // dragenter/dragleave fire for every child element crossed: count them to know when the drag leaves.
   let depth = 0;
@@ -119,9 +120,11 @@ function watchDrops() {
     highlight(false);
     const files = [...(e.dataTransfer?.files ?? [])];
     if (!files.length || !accepts()) return;
-    if (currentView().id === "transcribe") return dropFiles(files);
-    if (currentView().id === "home") go({ id: "karaokeSetup" });
-    void openFiles(files);
+    // Next to the list, where it is dropped tells which is meant: names alone do not, as many songs have a "vocals.wav".
+    const onSong = isWide() ? e.target instanceof Element && !!e.target.closest("#karaokeSetup") : currentView().id === "karaokeSetup";
+    if (onSong && getLibrary().song) return void openFiles(files);
+    go({ id: "transcribe" });
+    void addFiles(files);
   });
   return () => own.abort();
 }

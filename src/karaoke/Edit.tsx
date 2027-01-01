@@ -23,6 +23,8 @@ interface Request {
   back: Holder;
   /** Gets the corrected song, when something was changed. */
   onDone: (song: Song) => void;
+  /** Gets it after every change, to be stored at once. */
+  onChange?: (song: Song) => void;
 }
 export interface EditStart extends Request {
   opening: Promise<{ player: KaraokePlayer; sound: Sound }>;
@@ -48,7 +50,7 @@ const MARGIN = 0.12;
 const BAR_ROOM = 14;
 
 export function Edit({ start }: { start: EditStart }) {
-  const { files, back, onDone } = start;
+  const { files, back, onDone, onChange } = start;
   const { fixedDo } = usePrefs();
   const [first] = useState(() => sheets.sheetOf(start.song));
   const [history, setHistory] = useState(() => sheets.historyOf(first));
@@ -79,6 +81,11 @@ export function Edit({ start }: { start: EditStart }) {
   const shown = preview ?? now;
   const song = useMemo(() => (now === first ? start.song : sheets.songOf(start.song, now)), [start.song, first, now]);
   const { duration } = song;
+  const stored = useRef(song);
+  useEffect(() => {
+    if (stored.current !== song) onChange?.(song);
+    stored.current = song;
+  }, [song]);
   const index = Math.min(selected, now.notes.length - 1);
   const note = shown.notes[index] as sheets.SheetNote | undefined;
   const names = useMemo(() => {

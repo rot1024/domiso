@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { audioError, keepAwake, openAudio, type Audio } from "../audio";
 import { Volumes } from "../controls";
+import { SongLog } from "../progress/marks";
+import { hearing, recordRun } from "../progress/records";
 import { go } from "../nav";
 import { getPrefs } from "../prefs";
 import { voiceOffset, type Media } from "./files";
@@ -9,6 +11,7 @@ import { getLibrary, storedChanged } from "./library";
 import { progressOf, type Plan } from "./plan";
 import { KaraokePlayer, type Channel } from "./player";
 import { PracticeSession, type PracticeState } from "./practice";
+import { songKey } from "./take";
 import { savePlan } from "./takes-db";
 
 export interface LessonStart {
@@ -37,6 +40,7 @@ export function Lesson({ start }: { start: LessonStart }) {
   useEffect(() => {
     let gone = false;
     let run: PracticeSession | null = null;
+    let log: SongLog | null = null;
     let saving: number | undefined;
     const open = async () => {
       const { song } = plan;
@@ -67,6 +71,7 @@ export function Lesson({ start }: { start: LessonStart }) {
           volumes: prefs.volumes,
         },
       );
+      log = new SongLog(player, songKey(song), hearing(), recordRun);
       run = new PracticeSession(plan, player, a.sound, a.tracker);
       run.onState = setState;
       run.onProgress = (pl) => {
@@ -88,6 +93,7 @@ export function Lesson({ start }: { start: LessonStart }) {
     return () => {
       gone = true;
       run?.stop();
+      log?.stop();
       clearTimeout(saving);
       // The list would otherwise go on with the plan as it was read before, and save that over this progress.
       void savePlan(plan).then(storedChanged);

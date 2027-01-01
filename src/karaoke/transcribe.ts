@@ -25,10 +25,15 @@ export const linesOf = (text: string) => text.split(/\r?\n/).map((l) => l.trim()
 export const lyricLines = (text: string) => linesOf(text).filter((l) => /[\p{L}\p{N}]/u.test(l));
 
 /** Whether a file name says it is the backing, as separators name it: no_vocals, accompaniment, (Instrumental), … */
+export function isVoice(fileName: string): boolean {
+  const name = fileName.normalize("NFC");
+  return !/(no|minus|off)[ _-]?vocals?/i.test(name) && /vocals?|ボーカル|(^|[^歌])声/i.test(name);
+}
+
 export function isBacking(fileName: string): boolean {
   const name = fileName.normalize("NFC");
   if (/(no|minus|off)[ _-]?vocals?/i.test(name)) return true;
-  if (/vocals?|ボーカル|(^|[^歌])声/i.test(name)) return false; // also when the name of the model has "Inst" in it
+  if (isVoice(name)) return false; // also when the name of the model has "Inst" in it
   return /(^|[^a-z])inst(rumental)?s?([^a-z]|$)|backing|karaoke|accompaniment|伴奏|カラオケ/i.test(name);
 }
 

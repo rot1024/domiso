@@ -1,9 +1,11 @@
 import type { PitchSample } from "./pitch";
 import { median } from "./pitch";
+import { ENTRY_OK, measure, off, type Help, type Mark, type Point } from "./progress/marks";
 import { SlideAnalyzer } from "./slide";
 import type { Sound } from "./sound";
 import {
   centsOff,
+  freqToMidi,
   chordName,
   chordReading,
   chordTones,
@@ -74,6 +76,8 @@ export interface NoteResult {
   /** Median deviation during the first 200ms after the voice started, in cents. */
   onset: number;
   sungFreq: number | null;
+  /** What was heard, from the first voice on. */
+  points: Point[];
 }
 
 export interface SlideResult {
@@ -113,6 +117,8 @@ const ONSET_MS = 200;
 export class Trainer {
   state: TrainerState;
   onState: (s: TrainerState) => void = () => {};
+  /** Every note as it was first sung, before its comparison was heard. */
+  onMark: (mark: Mark, help: Help) => void = () => {};
   private stopped = false;
   private listener: ((s: PitchSample) => void) | null = null;
   private results: NoteResult[] = [];
@@ -220,6 +226,7 @@ export class Trainer {
         r = await this.listen(degree, target);
         if (!r.voiced) break;
         this.record(r, r.passed);
+        if (attempt === 0) this.mark(r, step ? tones[order[step - 1]] : null);
         await this.feedback(r);
         if (r.passed) break;
         clean = false;
@@ -239,7 +246,7 @@ export class Trainer {
   /** The whole pattern in one breath. Returns whether every move landed in one go on the first try. */
   private async slideRound(tones: number[], order: number[]): Promise<boolean> {
     for (let attempt = 0; attempt < 2; ) {
-      const moves = await this.slidePhrase(tones, order);
+      const moves = await this.slidePhrase(tones, order, attempt === 0);
       if (moves === null) {
         await this.onSilence();
         continue;
@@ -253,12 +260,13 @@ export class Trainer {
   }
 
   /** Returns the result of each move, or null if nothing was sung. An empty array means the first note failed. */
-  private async slidePhrase(tones: number[], order: number[]): Promise<SlideResult[] | null> {
+  private async slidePhrase(tones: number[], order: number[], fresh: boolean): Promise<SlideResult[] | null> {
     const first = order[0];
     this.set({ step: 0, target: tones[first] });
     await this.promptNote(first, 0);
     const r0 = await this.listen(first, tones[first]);
     if (!r0.voiced) return null;
+    if (fresh) this.mark(r0, null);
     if (!r0.passed) {
       this.record(r0, false);
       await this.feedback(r0);
@@ -272,10 +280,32 @@ export class Trainer {
       this.cueNext(degree, tones[degree]);
       const m = await this.listenSlide(degree, tones[order[step - 1]], tones[degree]);
       moves.push(m);
+      if (fresh) this.markMove(m, tones[order[step - 1]]);
       if (!m.held) break;
     }
     this.sound.stopAll();
     return moves;
+  }
+
+  private get help(): Help {
+    return this.cfg.aid === 0 ? "along" : this.cfg.aid === 1 ? "cue" : "none";
+  }
+
+  private mark({ target, points }: NoteResult, before: number | null) {
+    const first = points[0]?.t ?? 0;
+    // Someone who sang a wrong note and stopped still sang it.
+    const last = points.filter((p) => p.m !== null).at(-1)?.t ?? first;
+    const made = measure(points, target, first, last, false);
+    if (made) this.onMark({ midi: target, step: before === null ? null : target - before, rest: true, ...made }, this.help);
+  }
+
+  private markMove({ target, landingFreq }: SlideResult, before: number) {
+    if (landingFreq === null) return;
+    const midi = freqToMidi(landingFreq);
+    // With a narrow tolerance, a voice still on the note before may already count as having landed.
+    if (Math.abs(off(midi, before)) <= ENTRY_OK) return;
+    const entry = Math.round(off(midi, target));
+    this.onMark({ midi: target, length: 0, step: target - before, rest: false, entry, settle: null, steady: null, drift: null, late: null }, this.help);
   }
 
   private async onSilence() {
@@ -334,6 +364,7 @@ export class Trainer {
     if (aid === 1) {
       this.sound.playNote(target, this.sound.ctx.currentTime, 0.7);
     } else if (this.cfg.order === "random") {
+      // Without headphones the microphone may hear this too, but there is no other way to tell which note is next.
       void this.sound.say(this.state.labels[degree]);
     } else {
       this.sound.cue();
@@ -349,6 +380,7 @@ export class Trainer {
     const devs: number[] = [];
     const onsetDevs: number[] = [];
     const freqs: number[] = [];
+    const points: Point[] = [];
     let voiceStart: number | null = null;
     let inSince: number | null = null;
     let lastStrike = -Infinity;
@@ -357,6 +389,7 @@ export class Trainer {
 
     return this.listenUntil(maxSec, start, (s, done) => {
       if (aid === 0) lastStrike = this.sustain(target, s.time, lastStrike);
+      if (s.freq !== null || points.length) points.push({ t: s.time, m: s.freq === null ? null : freqToMidi(s.freq) });
       if (s.freq === null) {
         inSince = null;
         if (this.state.inTune) this.set({ inTune: false });
@@ -384,6 +417,7 @@ export class Trainer {
       deviation: devs.length ? median(devs.slice(-20)) : 0,
       onset: onsetDevs.length ? median(onsetDevs) : 0,
       sungFreq: freqs.length ? median(freqs.slice(-15)) : null,
+      points,
     }));
   }
 
@@ -490,6 +524,7 @@ export class Trainer {
           deviation: m.landing,
           onset: m.landing,
           sungFreq: m.landingFreq,
+          points: [],
         });
       }
     }

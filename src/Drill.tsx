@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { audioError, keepAwake, openAudio, type Audio } from "./audio";
-import { Check, Choices, Meter, TOLERANCES, useFrame } from "./controls";
+import { Back, Check, Choices, Meter, useFrame } from "./controls";
 import { prepareCanvas } from "./graph";
-import { go } from "./nav";
+import { currentView, go } from "./nav";
 import { getPrefs, usePrefs, type Prefs } from "./prefs";
 import { centsOff, freqToMidi, midiName, midiToFreq, VOICE_PRESETS } from "./theory";
-import { AID_LABELS, MODES, Trainer, type Settings, type TrainerState } from "./trainer";
+import { drillLog } from "./progress/records";
+import { AID_LABELS, MODES, Trainer, type Mode, type Settings, type TrainerState } from "./trainer";
 
-const VOICES = VOICE_PRESETS.map((p) => ({ value: p.id, label: p.label }));
 const PATTERNS = [
   { value: "triad" as const, label: "ドミソ" },
   { value: "five" as const, label: "ドレミファソ" },
@@ -32,45 +32,44 @@ function hintFor({ headphones, slide, mode }: Prefs): string {
   return "イヤホンなしの場合、ピアノが鳴っている間は判定しません。";
 }
 
+/** Starts a drill as it was last set. Called from a tap, so audio and the microphone can start. */
+export async function startDrill(onLoading: (text: string) => void) {
+  const from = currentView();
+  const audio = await openAudio();
+  const home = VOICE_PRESETS.find((p) => p.id === getPrefs().voice)!.home;
+  onLoading("ピアノ読み込み中…");
+  const notes = Array.from({ length: 20 }, (_, i) => home - 6 + i);
+  await audio.sound.loadPiano(notes, (loaded, total) => onLoading(`ピアノ読み込み中… ${loaded}/${total}`));
+  if (currentView() !== from) return; // left while the piano was loading
+  go({ id: "practice", audio, settings: { home, ...getPrefs() } });
+}
+
 export function Setup() {
   const prefs = usePrefs();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState("");
   const start = async () => {
     setError("");
-    setLoading("スタート");
+    setLoading("準備中…");
     try {
-      const audio = await openAudio();
-      const home = VOICE_PRESETS.find((p) => p.id === getPrefs().voice)!.home;
-      setLoading("ピアノ読み込み中…");
-      const notes = Array.from({ length: 20 }, (_, i) => home - 6 + i);
-      await audio.sound.loadPiano(notes, (loaded, total) => setLoading(`ピアノ読み込み中… ${loaded}/${total}`));
-      go({ id: "practice", audio, settings: { home, ...getPrefs() } });
+      await startDrill(setLoading);
     } catch (e) {
       setError(audioError(e));
       setLoading(null);
     }
   };
   return (
-    <main id="setup" className="screen">
-      <header className="screen-head">
-        <button className="back" disabled={loading !== null} onClick={() => go({ id: "home" })}>
-          ‹ もどる
-        </button>
-      </header>
-      <h1>{MODES[prefs.mode].label}</h1>
-      <p className="hint">{MODES[prefs.mode].description}</p>
+    <main id="setup" className="screen tabbed">
+      <Back to="home">今日</Back>
+      <h1>ドミソ練習</h1>
       <section>
-        <h2>声域</h2>
-        <Choices of="voice" options={VOICES} />
+        <h2>練習のしかた</h2>
+        <Choices of="mode" options={(Object.keys(MODES) as Mode[]).map((value) => ({ value, label: MODES[value].label }))} />
+        <p className="hint">{MODES[prefs.mode].description}</p>
       </section>
       <section>
         <h2>音の並び</h2>
         <Choices of="pattern" options={PATTERNS} />
-      </section>
-      <section>
-        <h2>判定</h2>
-        <Choices of="tolerance" options={TOLERANCES} />
       </section>
       <section>
         <h2>キープ時間</h2>
@@ -82,13 +81,10 @@ export function Setup() {
       </section>
       <section className="toggles">
         <Check of="slide">スライド（声を切らずに次の音へ一発で移る）</Check>
-        <Check of="headphones">イヤホンを使う（有線推奨）</Check>
-        <Check of="speech">評価を読み上げる</Check>
-        <Check of="octaveFree">オクターブ違いもOK</Check>
       </section>
       <p className="hint">{hintFor(prefs)}</p>
       <button className="primary" disabled={loading !== null} onClick={start}>
-        {loading ?? "スタート"}
+        {loading ?? "始める"}
       </button>
       <p className="error">{error}</p>
     </main>
@@ -107,6 +103,7 @@ export function Practice({ audio: { ctx, sound, tracker }, settings }: { audio: 
 
   useEffect(() => {
     trainer.onState = setState;
+    trainer.onMark = drillLog();
     tracker.onSample = (p) => {
       trainer.handleSample(p);
       const history = trace.current;
@@ -149,7 +146,7 @@ export function Practice({ audio: { ctx, sound, tracker }, settings }: { audio: 
       <div className="message">{s.message}</div>
       <Meter cents={cents} tolerance={settings.tolerance} />
       <canvas ref={canvas} />
-      <button id="stop" onClick={() => go({ id: "setup" })}>
+      <button id="stop" onClick={() => go({ id: "home" })}>
         {s.phase === "done" ? "もどる" : "やめる"}
       </button>
     </main>

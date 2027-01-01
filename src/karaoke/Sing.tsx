@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { keepAwake, openAudio, openPlayback } from "../audio";
-import { clock, Seek, signedCents, Speed, Time, useLive, Volumes } from "../controls";
-import { go } from "../nav";
+import { SongLog } from "../progress/marks";
+import { hearing, recordRun } from "../progress/records";
+import { Seek, signedCents, Speed, Time, useLive, Volumes } from "../controls";
+import { currentView, go } from "../nav";
 import type { PitchTracker } from "../pitch";
 import { getPrefs, setPrefs, usePrefs } from "../prefs";
 import { midiName } from "../theory";
@@ -11,7 +13,7 @@ import { getLibrary, storedChanged } from "./library";
 import { KaraokePlayer } from "./player";
 import { TakeRecorder } from "./recorder";
 import type { Section } from "./song";
-import type { Take } from "./take";
+import { songKey, type Take } from "./take";
 import { saveTake } from "./takes-db";
 
 /** Seconds of lead-in before a repeated section, to hear the bar before it. */
@@ -29,12 +31,14 @@ export interface SingStart {
 export async function startSinging(section: Section | null) {
   const { song, files } = getLibrary();
   if (!song) return;
+  const from = currentView();
   // Created before anything is awaited, so they are still inside the tap.
   const voice = files.media(song.vocalsFile ?? song.audioName);
   const inst = files.media(song.instFile);
   const original = files.media(song.originalFile);
   const { ctx, tracker } = await openAudio();
   await Promise.all([voice, inst, original].map((m) => m?.unlocked));
+  if (currentView() !== from) return; // left while it was getting ready
   const p = getPrefs();
   const player = new KaraokePlayer(
     ctx,
@@ -79,6 +83,7 @@ export function Sing({ start: { ctx, tracker, player, section } }: { start: Sing
   };
 
   useEffect(() => {
+    const log = new SongLog(player, songKey(player.song), hearing(), recordRun);
     let recorder: TakeRecorder | null = null;
     try {
       if (getPrefs().recordTakes && typeof MediaRecorder !== "undefined") recorder = new TakeRecorder(ctx, tracker, player);
@@ -98,6 +103,7 @@ export function Sing({ start: { ctx, tracker, player, section } }: { start: Sing
       }
     };
     player.onEnd = () => {
+      log.close();
       void finish();
       setMessage(resultText(player));
     };
@@ -111,6 +117,7 @@ export function Sing({ start: { ctx, tracker, player, section } }: { start: Sing
     else player.play();
     return () => {
       gone.current = true;
+      log.stop();
       void finish(); // before the microphone stops
       player.stop();
       tracker.stop();
@@ -198,5 +205,3 @@ function resultText(player: KaraokePlayer): string {
   if (bias === null || Math.abs(bias) < 8) return text;
   return `${text}・全体に${Math.abs(bias) >= 20 ? "" : "やや"}${bias < 0 ? "低め" : "高め"} (${bias > 0 ? "+" : ""}${Math.round(bias)}¢)`;
 }
-
-export const sectionLabel = (s: Section) => `${s.name}（${clock(s.start)}〜${clock(s.end)}）`;

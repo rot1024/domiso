@@ -136,6 +136,8 @@ export class KaraokePlayer {
   onEnd: () => void = () => {};
   /** Called for every scored pitch sample (raw pitch, before any octave folding). */
   onPoint: (p: SungPoint) => void = () => {};
+  /** The same, for the record of how notes are sung. */
+  onHeard: (p: SungPoint) => void = () => {};
   /** End of the range being played by playRange, and what to do there. */
   private range: { end: number; done: () => void } | null = null;
 
@@ -233,6 +235,12 @@ export class KaraokePlayer {
     if (this.melodyOn) on.add("melody");
     if (this.solfaOn) on.add("solfa");
     return order.filter((c) => on.has(c));
+  }
+
+  /** Whether the melody can be heard now, in whatever sound. */
+  get guided(): boolean {
+    const tracks = this.active.some((t) => (t.kind === "original" || t.kind === "voice") && t.base > 0 && this.volume(t.kind) > 0);
+    return tracks || (this.melodyOn && this.volume("melody") > 0) || (this.solfaOn && this.volume("solfa") > 0);
   }
 
   /** Changes one channel's volume, during playback too. */
@@ -516,7 +524,9 @@ export class KaraokePlayer {
     // much song time.
     const t = this.position - (this.ctx.currentTime - s.time + this.latency) * this.speedValue;
     if (t < 0) return;
-    this.onPoint({ t, midi: s.freq === null ? null : freqToMidi(s.freq), ctxTime: s.time });
+    const point = { t, midi: s.freq === null ? null : freqToMidi(s.freq), ctxTime: s.time };
+    this.onPoint(point);
+    this.onHeard(point);
     this.score(t, s.freq);
   }
 

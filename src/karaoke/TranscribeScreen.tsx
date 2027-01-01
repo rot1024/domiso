@@ -1,26 +1,56 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { keepAwake, openPlayback } from "../audio";
-import { clock, FileButton, Seek, Speed, Time, useLive, Volumes } from "../controls";
-import { go } from "../nav";
+import { Back, clock, FileButton, Seek, Speed, Time, useLive, Volumes } from "../controls";
+import { currentView, go } from "../nav";
 import { usePrefs } from "../prefs";
 import { createStore, useStore } from "../store";
 import { applyMix, checkingChannels, FIRST_MIX, MixChecks, openChecking, type Mix } from "./checking";
 import { openEditor } from "./Edit";
 import { AudioFiles, isUnsaved, markUnsaved, plainName, saveSong } from "./files";
 import { Graph, LyricPanel } from "./Graph";
-import { openTranscribed } from "./library";
+import { getLibrary, openBackup, openFiles, openTranscribed } from "./library";
 import { lineGroups, type LineGroup } from "./lyric-panel";
 import type { KaraokePlayer } from "./player";
 import type { Doubt, Song } from "./song";
-import { isBacking, linesOf, lyricLines, lyricsToPlace, readingFor, transcribe, type Sung, type Task } from "./transcribe";
+import { isBacking, isVoice, linesOf, lyricLines, lyricsToPlace, readingFor, transcribe, type Sung, type Task } from "./transcribe";
 
 const AUDIO = "audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac";
 
-const picked = createStore<{ voice: File | null; inst: File | null }>({ voice: null, inst: null });
+const picked = createStore<{ voice: File | null; inst: File | null; lyrics: string | null; reading: string | null; error: string; note: string }>({ voice: null, inst: null, lyrics: null, reading: null, error: "", note: "" });
 
-/** Files dropped on this screen. */
-export function dropFiles(files: File[]) {
-  for (const f of files) picked.set(isBacking(f.name) ? { inst: f } : { voice: f });
+/**
+ * Whatever belongs to a song, picked or dropped together: with analysis data it can be sung at once, else its voice,
+ * backing and lyrics are filled in here. Also takes a backup.
+ */
+export async function addFiles(files: File[]) {
+  const from = currentView();
+  picked.set({ error: "", note: "" });
+  try {
+    const jsons = files.filter((f) => /\.json$/i.test(f.name));
+    if (jsons.length === 1 && files.length === 1) {
+      const note = await openBackup(jsons[0]);
+      if (note) return picked.set({ note });
+    }
+    if (jsons.length) {
+      const sound = files.filter((f) => !/\.(txt|midi?)$/i.test(f.name));
+      await openFiles(sound);
+      const { error } = getLibrary();
+      if (error) picked.set({ error });
+      else if (currentView() === from) go({ id: "karaokeSetup" });
+      return;
+    }
+    const texts = files.filter((f) => /\.txt$/i.test(f.name));
+    for (const f of texts) picked.set(/reading|読み/i.test(f.name.normalize("NFC")) ? { reading: await f.text() } : { lyrics: await f.text() });
+    const sounds = files.filter((f) => !texts.includes(f) && !/\.midi?$/i.test(f.name));
+    const inst = sounds.find((f) => isBacking(f.name));
+    const others = sounds.filter((f) => !isBacking(f.name));
+    const voice = others.length === 1 ? others[0] : others.find((f) => isVoice(f.name));
+    if (inst) picked.set({ inst });
+    if (voice) picked.set({ voice });
+    else if (others.length) throw new Error("どれが声の音声か、名前から分かりませんでした。下の「声の音声を選ぶ」から選んでください");
+  } catch (e) {
+    picked.set({ error: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 interface Result {
@@ -40,9 +70,17 @@ function audioOf(sources: File[]): AudioFiles {
 
 /** Makes notes (and places lyrics) from vocals that are already separated, and plays them to be checked. */
 export function Transcribe({ hidden }: { hidden: boolean }) {
-  const { voice, inst } = useStore(picked);
+  const { voice, inst, lyrics: opened, reading: openedReading, ...told } = useStore(picked);
   const [lyrics, setLyrics] = useState("");
+  useEffect(() => {
+    if (opened !== null) setLyrics(opened);
+    picked.set({ lyrics: null });
+  }, [opened]);
   const [reading, setReading] = useState("");
+  useEffect(() => {
+    if (openedReading !== null) setReading(openedReading);
+    picked.set({ reading: null });
+  }, [openedReading]);
   /** The reading as last filled in or corrected, and the lyrics it was for. */
   const paired = useRef<Sung>({ text: [], kana: [] });
   const [status, setStatus] = useState("");
@@ -62,7 +100,7 @@ export function Transcribe({ hidden }: { hidden: boolean }) {
     const own = (running.current = new AbortController());
     setError("");
     setBusy(true);
-    keepAwake(true); // a phone that locks its screen would stop working on it
+    keepAwake(true, "transcribing"); // a phone that locks its screen would stop working on it
     try {
       await work({ status: setStatus, signal: own.signal });
     } catch (e) {
@@ -74,7 +112,7 @@ export function Transcribe({ hidden }: { hidden: boolean }) {
     } finally {
       running.current = null;
       setBusy(false);
-      keepAwake(false);
+      keepAwake(false, "transcribing");
     }
   };
   const fill = (sung: Sung) => {
@@ -115,22 +153,28 @@ export function Transcribe({ hidden }: { hidden: boolean }) {
   };
   /** Takes over a corrected song, unless another one was made meanwhile. */
   const corrected = (of: KaraokePlayer, song: Song) => setResult((r) => (r?.player === of ? { ...r, song, edited: true } : r));
-  const back = () => {
-    running.current?.abort();
-    result?.player.pause();
-    go({ id: "home" });
-  };
+  // Transcribing goes on behind other screens, but nothing is heard from here.
+  useEffect(() => {
+    if (hidden) result?.player.pause();
+  }, [hidden]);
 
   return (
-    <main id="transcribe" className="screen" hidden={hidden}>
-      <header className="screen-head">
-        <button className="back" onClick={back}>
-          ‹ もどる
-        </button>
-      </header>
-      <h1>採譜</h1>
+    <main id="transcribe" className="screen tabbed" hidden={hidden}>
+      <Back to="songs">曲</Back>
+      <h1>曲を追加</h1>
+      <FileButton multiple accept={`${AUDIO},.json,application/json,.txt,text/plain`} onFiles={(f) => void addFiles(f)}>
+        <b>ファイルをまとめて選ぶ</b>
+        <small>声・伴奏・歌詞・解析データ（.domiso.json）。どれがどれかは、名前で見分けます</small>
+      </FileButton>
+      <p className="kstatus" role="status">
+        {told.note}
+      </p>
+      <p className="error" role="alert">
+        {told.error}
+      </p>
       <p className="hint">
-        伴奏から分離した声の音声から、音符を作ります。歌詞を入れると、音節ごとの音符になります。 音声はこの端末の中だけで処理し、どこにも送りません。
+        解析データがあれば、すぐ歌えます。なければ、伴奏から分離した声の音声から音符を作ります。声と伴奏が混ざった曲は、先にパソコンで分けておいてください。
+        音声はこの端末の中だけで処理し、どこにも送りません。
       </p>
       <FileButton accept={AUDIO} onFiles={([f]) => picked.set({ voice: f })}>
         声の音声を選ぶ
@@ -212,8 +256,10 @@ function Check({ result, busy, mix, speed, onMix, onSpeed, onSong }: CheckProps)
   };
   const sing = () => {
     player.pause();
-    if (!openTranscribed(song, audioOf(result.sources))) return;
-    go({ id: "karaokeSetup" });
+    openTranscribed(song, audioOf(result.sources)).then(
+      (done) => done && go({ id: "karaokeSetup" }),
+      (e) => picked.set({ error: `開けませんでした: ${e instanceof Error ? e.message : e}` }),
+    );
   };
   const edit = () => {
     player.pause();

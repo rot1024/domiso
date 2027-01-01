@@ -1,0 +1,120 @@
+import { useMemo, useState } from "react";
+import { go } from "./nav";
+import { partsDone } from "./karaoke/SongShape";
+import { usePrefs } from "./prefs";
+import { abilities, noteStates, weakPatterns, type Ability } from "./progress/abilities";
+import { measurable, type Run } from "./progress/marks";
+import { useRecords } from "./progress/records";
+import { useSongs } from "./Songs";
+
+/** A backup older than this is worth a reminder. */
+const BACKUP_DAYS = 14;
+
+/** What the singer can do, apart from how far each song has come. */
+export function Growth() {
+  const { runs, error } = useRecords();
+  const [of, setOf] = useState<"voice" | "songs">("voice");
+  return (
+    <main id="growth" className="screen tabbed">
+      <header className="page-head">
+        <h1>伸び</h1>
+      </header>
+      <div className="seg">
+        <button aria-pressed={of === "voice"} className={of === "voice" ? "selected" : ""} onClick={() => setOf("voice")}>
+          歌の力
+        </button>
+        <button aria-pressed={of === "songs"} className={of === "songs" ? "selected" : ""} onClick={() => setOf("songs")}>
+          曲の仕上がり
+        </button>
+      </div>
+      <p className="error" role="alert">
+        {error}
+      </p>
+      {runs && (of === "voice" ? <Voice runs={runs} /> : <Songs runs={runs} />)}
+      {!!runs?.length && <BackupHint />}
+    </main>
+  );
+}
+
+const shown = (v: number, unit: Ability["unit"]) => (v === Infinity ? "直らない" : unit === "ms" ? `${(v / 1000).toFixed(2)}秒` : `${v}${unit}`);
+
+/** Smaller changes come and go from day to day. */
+const NOTICEABLE = { "%": 3, ms: 30, "¢": 2 };
+
+function Change({ value, was, unit, up }: Ability) {
+  if (value === null || was === null) return <small />;
+  if (value === was) return <small>変わらず</small>;
+  const by = value - was;
+  if (Math.abs(by) < NOTICEABLE[unit]) return <small>ほぼ変わらず（前 {shown(was, unit)}）</small>;
+  const better = by > 0 === up;
+  return <small className={better ? "better" : "worse"}>{`${better ? "良く" : "悪く"}なった（前 ${shown(was, unit)}）`}</small>;
+}
+
+function Voice({ runs }: { runs: Run[] }) {
+  const figures = useMemo(() => abilities(runs), [runs]);
+  const weak = useMemo(() => weakPatterns(runs), [runs]);
+  return (
+    <div className="columns">
+      <section className="card">
+        <h2>この2週間</h2>
+        {figures.map((a) => (
+          <div key={a.id} className="figure">
+            <span>{a.label}</span>
+            <b className={a.value === null ? "open" : ""}>{a.value === null ? "調べ中" : shown(a.value, a.unit)}</b>
+            <Change {...a} />
+          </div>
+        ))}
+        <p className="hint">曲で歌った音から測ります。足りないうちは、ドミソ練習の音から測ります。「調べ中」は、どちらもまだ足りません。</p>
+      </section>
+      <section className="card">
+        <h2>外しやすい形</h2>
+        {weak.map((p) => (
+          <div key={p.name} className="figure">
+            <span>{p.name}</span>
+            <b className={p.rate === null ? "open" : ""}>{p.rate === null ? "調べ中" : `${p.rate}%`}</b>
+            <small>{p.count}回</small>
+          </div>
+        ))}
+        <p className="hint">
+          {weak.length ? "一発で入れた割合です。回数が少ないうちは、割合を出しません。" : "ほかより外しやすいと言える形は、まだ見つかっていません。"}
+        </p>
+      </section>
+    </div>
+  );
+}
+
+function Songs({ runs }: { runs: Run[] }) {
+  const songs = useSongs();
+  return (
+    <section className="card">
+      <h2>歌えている音</h2>
+      {songs?.map(({ key, song }) => {
+        const states = noteStates(song.notes, runs.filter((r) => r.songKey === key));
+        const judged = states.filter((_, i) => measurable(song.notes[i]));
+        const ok = judged.filter((s) => s === "ok").length;
+        return (
+          <div key={key} className="figure">
+            <span>{song.title}</span>
+            <b>{Math.round((ok / Math.max(1, judged.length)) * 100)}%</b>
+            <small>{partsDone(song, states)}</small>
+          </div>
+        );
+      })}
+      <p className="hint">{songs?.length ? "短すぎる音などを除いた、曲全体の音のうち、最近合っていた音の割合です。" : "曲を追加して歌うと、ここに並びます。"}</p>
+    </section>
+  );
+}
+
+function BackupHint() {
+  const { lastBackup } = usePrefs();
+  if (lastBackup && Date.now() - Date.parse(lastBackup) < BACKUP_DAYS * 86400_000) return null;
+  return (
+    <section className="card">
+      <h2>記録を控えておく</h2>
+      <p>記録はこの端末のブラウザの中だけにあります。{lastBackup ? "前の控えから2週間たちました。" : "まだ控えがありません。"}</p>
+      <button className="secondary" onClick={() => go({ id: "settings" })}>
+        控えを作る
+      </button>
+    </section>
+  );
+}

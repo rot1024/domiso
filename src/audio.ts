@@ -33,21 +33,23 @@ export async function openPlayback(): Promise<{ ctx: AudioContext; sound: Sound 
 }
 
 let wakeLock: WakeLockSentinel | null = null;
-let wantWakeLock = false;
+const awakeFor = new Set<string>();
 
 /** Keeps the screen on while practicing; the mic and audio stop when the phone locks. */
-export function keepAwake(on: boolean) {
-  wantWakeLock = on;
+export function keepAwake(on: boolean, why: "sound" | "transcribing" = "sound") {
+  if (on) awakeFor.add(why);
+  else awakeFor.delete(why);
   if (on) void acquire();
-  else {
+  else if (!awakeFor.size) {
     void wakeLock?.release();
     wakeLock = null;
   }
 }
 
 async function acquire() {
+  if (wakeLock && !wakeLock.released) return;
   try {
-    wakeLock = await navigator.wakeLock?.request("screen");
+    wakeLock = (await navigator.wakeLock?.request("screen")) ?? null;
   } catch {
     // Not supported or denied; practice still works while the screen stays on.
   }
@@ -55,7 +57,7 @@ async function acquire() {
 
 document.addEventListener("visibilitychange", () => {
   // The lock is released whenever the page is hidden; take it again on return.
-  if (document.visibilityState === "visible" && wantWakeLock) void acquire();
+  if (document.visibilityState === "visible" && awakeFor.size) void acquire();
 });
 
 /** What to tell someone when audio could not be opened. */

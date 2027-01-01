@@ -22,6 +22,10 @@ export class AudioFiles {
     return this.files.has(plainName(name));
   }
 
+  entries(): { name: string; data: Blob }[] {
+    return [...this.files].map(([name, data]) => ({ name, data }));
+  }
+
   add(fileName: string, data: Blob) {
     const name = plainName(fileName);
     this.files.set(name, data);

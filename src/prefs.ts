@@ -44,6 +44,10 @@ export interface Prefs {
   octave: number;
   /** Karaoke: extra delay compensation in ms on top of what the browser reports. */
   latencyMs: number;
+  /** Whether the settings were looked at once. */
+  ready: boolean;
+  /** When the last backup was saved (ISO time). */
+  lastBackup: string;
   /** Karaoke: draw the reference singer's raw pitch line. */
   showContour: boolean;
 }
@@ -81,6 +85,8 @@ const store = createStore<Prefs>({
   rOffsetMs: 0,
   octave: 0,
   latencyMs: 0,
+  ready: false,
+  lastBackup: "",
   showContour: true,
   ...loadPrefs(),
 });

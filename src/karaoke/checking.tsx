@@ -95,7 +95,7 @@ export function MixChecks({ song, files, mix, onChange }: { song: Song; files: A
           </button>
         ))}
       </div>
-      {missing.length > 0 && <p className="hint">カラオケの「ファイルを開く」で、次の音声も選ぶと流せます: {missing.join("、")}</p>}
+      {missing.length > 0 && <p className="hint">曲の画面で次の音声も追加すると流せます: {missing.join("、")}</p>}
       <div className="toggles">
         {check("melody", "音符（ガイドメロディ）")}
         {check("solfa", "音符（ドレミの声）")}
