@@ -1,0 +1,158 @@
+import { describe, expect, it } from "vitest";
+import type { Plan } from "../src/karaoke/plan";
+import type { Take } from "../src/karaoke/take";
+import type { Mark, Run } from "../src/progress/marks";
+import { historyOf, makeMenu, type MenuSong } from "../src/progress/menu";
+
+const today = new Date(2027, 0, 20, 12).getTime();
+const ago = (days: number, hour = 12) => new Date(2027, 0, 20 - days, hour).toISOString();
+const mark = (patch: Partial<Mark>): Mark => ({ midi: 60, length: 800, step: null, rest: false, entry: 0, settle: 0, steady: 0, drift: null, late: null, ...patch });
+let id = 0;
+const run = (days: number, marks: Mark[], more: Partial<Run> = {}): Run => ({ id: String(id++), at: ago(days), source: "song", songKey: "s", speed: 1, help: "none", marks, ...more });
+
+/** Two parts of ten notes each, a second a note. */
+const notes = Array.from({ length: 20 }, (_, i) => ({ start: i, end: i + 1, midi: 60 }));
+const song: MenuSong = {
+  key: "s", title: "曲", notes, seconds: 200, plans: [], takes: [], seen: {}, backing: true, judged: true,
+  parts: [{ name: "A", start: 0, end: 10, first: 0, last: 9 }, { name: "B", start: 10, end: 20, first: 10, last: 19 }],
+};
+const sung = (from: number, to: number, entry = 0) => notes.slice(from, to).map((n) => mark({ at: n.start, entry }));
+const pass = (days: number, from: number, to: number, entry = 0, more: Partial<Run> = {}) => run(days, sung(from, to, entry), { span: [from, to], ...more });
+const menu = (runs: Run[], s: MenuSong | null = song, finished: string[] = []) => makeMenu(runs, s, finished, today);
+const kinds = (runs: Run[], s: MenuSong | null = song) => menu(runs, s).map((i) => i.kind);
+const item = (runs: Run[], kind: string, s: MenuSong | null = song) => menu(runs, s).find((i) => i.kind === kind);
+/** Two notes at a time, of several moves, with how many of 10 were missed of each. */
+const moved = (days: number, misses: Record<number, number>) =>
+  run(days, Object.entries(misses).flatMap(([step, miss]) => Array.from({ length: 60 }, (_, i) => mark({ step: Number(step), midi: 55 + (i % 7), entry: (i * 3) % 10 < miss ? -80 : 0 }))), { source: "drill", songKey: undefined, kind: "moves" });
+const take = (days: number, to = 20, hour = 12) => ({ id: `take${days}-${hour}`, created: ago(days, hour), score: 50, points: Array.from({ length: to * 2 }, (_, i) => ({ t: i / 2, m: 60, r: i / 2 })) }) as Take;
+const plan = (days: number, finished = false) => ({ id: `plan${days}`, created: ago(days, 13), focus: ["a"], progress: {}, phrases: [], finished }) as unknown as Plan;
+
+describe("today's menu", () => {
+  it("begins with finding out", () => {
+    expect(kinds([], null)).toEqual(["warmup", "moves"]);
+    expect(item([], "moves", null)).toMatchObject({ step: null, done: false });
+    expect(kinds([])).toEqual(["warmup", "moves", "whole"]);
+    expect(item([], "whole")).toMatchObject({ first: true, minutes: 4 });
+    // Sung before there were records: it is no new song.
+    expect(item([], "whole", { ...song, takes: [take(5)] })).toMatchObject({ first: false });
+  });
+
+  it("is about the move that is missed, and warms up with its like", () => {
+    const runs = [moved(2, { [-2]: 7, 5: 1, 4: 0 })];
+    expect(item(runs, "moves")).toMatchObject({ step: -2, title: "「全音下がる」を直す", why: "一発で入れたのは30%、低く外しやすい" });
+    expect(item(runs, "warmup")).toMatchObject({ tones: "down" });
+  });
+
+  it("takes turns between the two worst moves, whichever is worse by now", () => {
+    const first = moved(3, { [-2]: 8, 5: 6, 4: 0, 2: 0, 1: 0 });
+    expect(item([first], "moves")).toMatchObject({ step: -2 });
+    const many = (step: number) => run(2, Array.from({ length: 20 }, () => mark({ step })), { source: "drill", kind: "moves" });
+    const then = { ...first, at: ago(4), kind: undefined };
+    const ranked = { ...moved(3, { [-2]: 8, 5: 6, 4: 0, 2: 0, 1: 0 }), kind: undefined };
+    expect(item([then, ranked, many(-2)], "moves")).toMatchObject({ step: 5 });
+    expect(item([then, ranked, many(5)], "moves")).toMatchObject({ step: -2 });
+  });
+
+  it("stays the same while it is worked through", () => {
+    const past = [moved(2, { [-2]: 7, 5: 1, 4: 0 }), pass(1, 0, 20), pass(1, 10, 20, 90), pass(1, 10, 20, 90)];
+    const now = [moved(0, { 5: 10 }), pass(0, 0, 20, 90), pass(0, 10, 20)];
+    const same = (s: MenuSong, after: MenuSong, finished: string[] = []) => {
+      const [begun, later] = [menu(past, s), menu([...past, ...now], after, finished)];
+      const ids = (m: typeof begun) => m.map((i) => [i.kind, i.title]);
+      expect(ids(later)).toEqual(ids(begun));
+      expect(begun.every((i) => !i.done)).toBe(true);
+      return later.map((i) => [i.kind, i.done]);
+    };
+    expect(same(song, { ...song, takes: [take(0)] })).toEqual([["warmup", false], ["moves", true], ["part", true], ["recall", true]]);
+    // A take is looked at, and a plan is made from it.
+    const s = { ...song, takes: [take(1)] };
+    expect(same(s, { ...s, plans: [plan(0)], seen: { [take(1).id]: ago(0) } })[2]).toEqual(["step", true]);
+    // A plan is finished, and there is a take newer than it.
+    expect(same({ ...song, plans: [plan(3)], takes: [take(1)] }, { ...song, plans: [plan(3, true)], takes: [take(1)] }, ["plan:plan3"])[2]).toEqual(["step", true]);
+    // A new plan is practised, next to one finished long ago.
+    now.push(pass(0, 0, 20, 0, { kind: "plan", planId: "plan0" }));
+    const old = { ...song, plans: [plan(9, true)], takes: [take(1)] };
+    expect(same(old, { ...old, plans: [plan(0), plan(9, true)], seen: { [take(1).id]: ago(0) } })[2]).toEqual(["step", true]);
+    expect(menu([...past, ...now], old)[2].title).toBe("歌った結果を見る");
+  });
+
+  it("does not take practice next to other work for practice with full attention", () => {
+    const aside = [{ ...moved(0, { 5: 0 }), kind: undefined, aside: true }, pass(0, 0, 20, 0, { aside: true })];
+    expect(menu(aside).some((i) => i.done)).toBe(false);
+  });
+
+  it("takes what was gone through to its end as done, however little was sung", () => {
+    expect(menu([], null, ["moves"]).map((i) => i.done)).toEqual([false, true]);
+  });
+
+  it("asks for the worst part, then for the whole song again after some days", () => {
+    const runs = [run(3, [...sung(0, 10), ...sung(10, 20, 90)], { span: [0, 20] })];
+    expect(item(runs, "part")).toMatchObject({ part: { name: "B" } });
+    expect(item(runs, "whole")).toMatchObject({ first: false, done: false });
+    expect(kinds([...runs, pass(1, 0, 20, 90)])).not.toContain("whole");
+    // Once over it is not enough for a part.
+    expect(item([...runs, pass(0, 0, 20)], "part")).toMatchObject({ done: false });
+    expect(item([...runs, pass(0, 0, 20)], "whole")).toMatchObject({ done: true });
+    // Nor are parts, one by one, the whole song.
+    expect(item([...runs, pass(0, 0, 10, 0, { kind: "part" }), pass(0, 10, 20, 0, { kind: "part" })], "whole")).toMatchObject({ done: false });
+    expect(item([...runs, ...Array.from({ length: 6 }, () => pass(0, 0, 10))], "whole")).toMatchObject({ done: false });
+  });
+
+  it("goes by the last time a part was sung", () => {
+    const runs = [pass(5, 0, 10), pass(4, 0, 10), pass(1, 0, 10, 90)];
+    expect(item(runs, "part")).toMatchObject({ part: { name: "A" }, why: "曲で、いちばん外している所。前回合っていた音は0%" });
+  });
+
+  it("brings back a part that went well", () => {
+    const runs = [pass(2, 0, 20), pass(1, 10, 20)];
+    expect(item(runs, "recall")).toMatchObject({ part: { name: "A" }, done: false });
+    expect(item([...runs, pass(0, 10, 20)], "recall")).toMatchObject({ done: false });
+    expect(item([...runs, pass(0, 0, 10)], "recall")).toMatchObject({ part: { name: "A" }, done: true });
+  });
+
+  it("looks at a whole take once, and not at those of a part", () => {
+    const runs = [pass(1, 0, 20, 90)];
+    const takes = [take(1, 10, 15), take(1)];
+    expect(item(runs, "step", { ...song, takes })).toMatchObject({ step: { kind: "review", take: takes[1] }, done: false });
+    expect(kinds(runs, { ...song, takes, seen: { [takes[1].id]: ago(1, 18) } })).toContain("part");
+  });
+
+  it("looks at the very first take on the same day", () => {
+    const s = { ...song, takes: [take(0)] };
+    expect(menu([pass(0, 0, 20)], s).slice(2)).toMatchObject([{ kind: "whole", done: true }, { kind: "step", done: false }]);
+  });
+
+  it("does not ask for parts while nothing can be judged, but knows what was sung", () => {
+    const s = { ...song, judged: false };
+    const runs = [pass(4, 0, 10), pass(4, 10, 20, 90)];
+    expect(kinds(runs, s)).toEqual(["warmup", "moves", "whole"]);
+    const blind = (to: number) => run(0, [], { unjudged: to, span: [0, to] });
+    expect(item([...runs, blind(20)], "whole", s)).toMatchObject({ done: true });
+    expect(item([...runs, blind(10), blind(10), blind(10)], "whole", s)).toMatchObject({ done: false });
+  });
+});
+
+describe("when a part comes back", () => {
+  const part = notes.slice(0, 10);
+  const days = (sungOn: [number, number, Partial<Run>?][], backing = true) => {
+    const due = historyOf(part, sungOn.map(([d, entry, more]) => pass(d, 0, 10, entry, more)), backing)!.due;
+    return due === null ? null : Math.round((new Date(2027, 0, 20).getTime() - due) / 86400_000);
+  };
+  it("is later each time it is still there, but not for singing it again at once", () => {
+    expect(days([[10, 0]])).toBe(9);
+    expect(days([[10, 0], [9, 0]])).toBe(6);
+    expect(days([[10, 0], [9, 0], [8, 0], [7, 0]])).toBe(6);
+    expect(days([[10, 0], [9, 0], [6, 0]])).toBe(-1);
+  });
+  it("is not later for singing along", () => {
+    expect(days([[10, 0], [9, 0, { help: "along" }]])).toBe(9);
+    expect(days([[10, 0], [9, 0, { help: "along" }]], false)).toBe(6);
+  });
+  it("does not go by what was sung next to other work", () => {
+    expect(days([[10, 0], [9, 90, { aside: true }]])).toBe(9);
+  });
+  it("is not set while it goes wrong", () => {
+    expect(days([[10, 0], [9, 90]])).toBeNull();
+    expect(days([[9, 90], [8, 0]])).toBe(7);
+  });
+});

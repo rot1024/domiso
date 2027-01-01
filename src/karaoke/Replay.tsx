@@ -3,7 +3,7 @@ import { keepAwake, openPlayback } from "../audio";
 import { Check, clock, Seek, Slider, Speed, Time, useLive, Volumes } from "../controls";
 import { go } from "../nav";
 import { median } from "../pitch";
-import { getPrefs, setPrefs, usePrefs } from "../prefs";
+import { getPrefs, sawTake, setPrefs, usePrefs } from "../prefs";
 import type { Sound } from "../sound";
 import { midiToFreq } from "../theory";
 import { voiceOffset } from "./files";
@@ -45,6 +45,7 @@ export function Replay({ take }: { take: Take }) {
   const mine = useRef<{ url: string; speed: number } | null>(null);
   const current = useRef<KaraokePlayer | null>(null);
   const building = useRef(0);
+  useEffect(() => sawTake(take.id), [take]);
   const trace = () => take.points.map((p) => ({ t: p.t, midi: p.m }));
 
   /** Recreates the player with the current mixer settings (an audio element feeds Web Audio only once). */

@@ -661,6 +661,12 @@ button.replay {
   background: var(--good);
 }
 
+.menu h2 small {
+  margin-left: 6px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
 .menu-item {
   display: flex;
   align-items: center;

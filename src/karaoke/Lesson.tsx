@@ -4,7 +4,7 @@ import { Volumes } from "../controls";
 import { SongLog } from "../progress/marks";
 import { hearing, recordRun } from "../progress/records";
 import { go } from "../nav";
-import { getPrefs } from "../prefs";
+import { finishedToday, getPrefs } from "../prefs";
 import { voiceOffset, type Media } from "./files";
 import { Graph } from "./Graph";
 import { getLibrary, storedChanged } from "./library";
@@ -71,7 +71,7 @@ export function Lesson({ start }: { start: LessonStart }) {
           volumes: prefs.volumes,
         },
       );
-      log = new SongLog(player, songKey(song), hearing(), recordRun);
+      log = new SongLog(player, songKey(song), hearing(), (r) => recordRun({ ...r, kind: "plan", planId: plan.id }));
       run = new PracticeSession(plan, player, a.sound, a.tracker);
       run.onState = setState;
       run.onProgress = (pl) => {
@@ -83,7 +83,9 @@ export function Lesson({ start }: { start: LessonStart }) {
       if (!inst) setMessage("伴奏の音声がないので、伴奏なしで練習します");
       setSession({ run, player });
       keepAwake(true);
+      const was = plan.finished;
       await run.run();
+      if (plan.finished && !was) finishedToday(`plan:${plan.id}`);
       await savePlan(plan);
     };
     open().catch((e) => {

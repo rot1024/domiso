@@ -25,10 +25,15 @@ export interface SingStart {
   player: KaraokePlayer;
   /** The part of the song to repeat, if it is not the whole song. */
   section: Section | null;
+  /** Where to go when it is over. */
+  back: "home" | "karaokeSetup";
 }
 
-/** Called from a tap, so audio and the microphone can start. */
-export async function startSinging(section: Section | null) {
+/**
+ * `alone`: with the backing only, to see what the singer can do without the voice to follow.
+ * Called from a tap, so audio and the microphone can start.
+ */
+export async function startSinging(section: Section | null, alone = false) {
   const { song, files } = getLibrary();
   if (!song) return;
   const from = currentView();
@@ -45,7 +50,10 @@ export async function startSinging(section: Section | null) {
     song,
     { voice: voice?.el ?? null, voiceOffset: voiceOffset(song), inst: inst?.el ?? null, original: original?.el ?? null },
     {
-      play: { inst: p.playInst, voice: p.playVoice, melody: p.playMelody, original: p.playOriginal, solfa: p.playSolfa },
+      play:
+        alone && inst
+          ? { inst: true, voice: false, melody: false, original: false, solfa: false }
+          : { inst: p.playInst, voice: p.playVoice, melody: p.playMelody, original: p.playOriginal, solfa: p.playSolfa },
       octave: p.octave,
       tolerance: p.tolerance,
       octaveFree: p.octaveFree,
@@ -55,10 +63,10 @@ export async function startSinging(section: Section | null) {
       volumes: p.volumes,
     },
   );
-  go({ id: "karaoke", start: { ctx, tracker, player, section } });
+  go({ id: "karaoke", start: { ctx, tracker, player, section, back: from.id === "home" ? "home" : "karaokeSetup" } });
 }
 
-export function Sing({ start: { ctx, tracker, player, section } }: { start: SingStart }) {
+export function Sing({ start: { ctx, tracker, player, section, back } }: { start: SingStart }) {
   const prefs = usePrefs();
   const [dragged, setDragged] = useState<number | null>(null);
   const [message, setMessage] = useState("");
@@ -83,7 +91,7 @@ export function Sing({ start: { ctx, tracker, player, section } }: { start: Sing
   };
 
   useEffect(() => {
-    const log = new SongLog(player, songKey(player.song), hearing(), recordRun);
+    const log = new SongLog(player, songKey(player.song), hearing(), (r) => recordRun(section ? { ...r, kind: "part" } : r));
     let recorder: TakeRecorder | null = null;
     try {
       if (getPrefs().recordTakes && typeof MediaRecorder !== "undefined") recorder = new TakeRecorder(ctx, tracker, player);
@@ -169,7 +177,7 @@ export function Sing({ start: { ctx, tracker, player, section } }: { start: Sing
         <button className="primary" onClick={toggle}>
           {playing ? "一時停止" : ended ? "もう一度" : "再生"}
         </button>
-        <button onClick={() => go({ id: "karaokeSetup" })}>やめる</button>
+        <button onClick={() => go({ id: back })}>やめる</button>
       </div>
     </main>
   );

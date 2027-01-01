@@ -92,19 +92,65 @@ describe("abilities", () => {
     const good = times(300, mark({ step: 2 }));
     const semitones = Array.from({ length: 80 }, (_, i) => mark({ step: 1, entry: i % 2 ? 90 : 0, at: i % 8 }));
     const few = [...times(5, mark({ step: -4 })), ...times(7, mark({ step: -4, entry: -90 }))];
-    expect(weakPatterns([run([...good, ...semitones, ...few])], now)).toEqual([
-      { name: "半音上がる", count: 80, rate: 50 },
-      { name: "長3度下がる", count: 12, rate: null },
-    ]);
+    expect(weakPatterns([run([...good, ...semitones, ...few])], now)).toEqual({
+      sure: [{ name: "半音上がる", step: 1, count: 80, rate: 50, tends: "high" }],
+      open: [{ name: "長3度下がる", step: -4, count: 12, rate: null }],
+    });
+  });
+});
+
+describe("weak patterns", () => {
+  const many = (n: number, f: (i: number) => Partial<Mark>) => Array.from({ length: n }, (_, i) => mark({ at: i, ...f(i) }));
+
+  it("name a combination only if it is harder than either part of it", () => {
+    const vowels = ["あ", "い"] as const;
+    // Going up a fourth, and い, are each fine without the other.
+    const sung = many(400, (i) => ({ step: i % 4 < 2 ? 5 : 2, vowel: vowels[i % 2], entry: i % 4 === 1 && i % 5 ? -90 : 0 }));
+    expect(weakPatterns([run(sung)], now).sure).toContainEqual({ name: "「い」で歌う音で、4度上がる", count: 100, rate: 20, tends: "low" });
+    const all = many(400, (i) => ({ step: i % 4 < 2 ? 5 : 2, vowel: vowels[i % 2], entry: i % 4 < 2 && i % 5 ? -90 : 0 }));
+    expect(weakPatterns([run(all)], now).sure.map((p) => p.name)).toEqual(["4度上がる"]);
+  });
+
+  it("find the end of the range where it goes wrong", () => {
+    const sung = many(200, (i) => ({ midi: 55 + (i % 10), entry: i % 10 > 7 ? -90 : 0 }));
+    expect(weakPatterns([run(sung)], now).sure.map((p) => p.name)).toEqual(["高い音（D4から上）"]);
+  });
+
+  it("forget what was put right", () => {
+    const other = many(60, () => ({ step: 2 }));
+    const was = run([...many(100, () => ({ step: 1, entry: 90 })), ...other], 20);
+    expect(weakPatterns([was], now).sure.map((p) => p.name)).toEqual(["半音上がる"]);
+    expect(weakPatterns([was, run([...many(100, () => ({ step: 1 })), ...other], 1)], now).sure).toEqual([]);
+  });
+
+  it("do not take all of a hard song for weak, nor a hard exercise", () => {
+    const miss = (of: number) => (i: number): Partial<Mark> => ({ vowel: (["あ", "い", "う"] as const)[i % 3], step: [1, 2, 4][Math.floor(i / 3) % 3], entry: (i * 7) % 20 < of ? (i % 2 ? 90 : -90) : 0 });
+    const easy = run(many(600, miss(1)), 10);
+    const hard = { ...run(many(150, miss(8)), 2), songKey: "other" };
+    expect(weakPatterns([easy, hard], now).sure).toEqual([]);
+    const chords = { ...run(many(200, () => ({ step: 4 })), 2), source: "drill" as const };
+    const moves = { ...run(many(120, (i) => ({ step: [5, 1][i % 2], entry: i % 8 < 2 ? 90 : 0 })), 2), source: "drill" as const, kind: "moves" as const };
+    expect(weakPatterns([chords, moves], now).sure).toEqual([]);
+  });
+
+  it("do not compare a move with the first notes of two, which are easier", () => {
+    const pairs = { ...run(many(300, (i) => (i % 2 ? { step: i % 4 === 1 ? 5 : [1, 2, 4][i % 3], entry: (i * 7) % 20 < 4 ? 90 : 0 } : { rest: true, at: undefined })), 2), source: "drill" as const, kind: "moves" as const };
+    expect(weakPatterns([pairs], now).sure).toEqual([]);
+  });
+
+  it("are found by a singer who has become better at all else", () => {
+    const then = run(many(300, (i) => ({ step: i % 3 ? 2 : 1, entry: (i * 7) % 10 < 4 ? 90 : 0 })), 30);
+    const since = run(many(300, (i) => ({ step: i % 3 ? 2 : 1, entry: i % 3 === 0 && i % 9 === 0 ? 90 : 0 })), 2);
+    expect(weakPatterns([then, since], now).sure.map((p) => p.name)).toEqual(["半音上がる"]);
   });
 });
 
 describe("drills and songs", () => {
   const drill = { ...run(times(300, mark({}))), source: "drill" as const };
-  const sung = (miss: number) => run(Array.from({ length: 300 }, (_, i) => mark({ at: i, vowel: (["あ", "い"] as const)[i % 2], entry: i % 10 < miss ? 90 : 0 })));
+  const sung = (miss: number) => run(Array.from({ length: 300 }, (_, i) => mark({ at: i, step: 2, vowel: (["あ", "い"] as const)[i % 2], entry: i % 10 < miss ? 90 : 0 })));
 
   it("are not mixed: what only songs have is not weak for that", () => {
-    expect(weakPatterns([drill, sung(4)], now)).toEqual([]);
+    expect(weakPatterns([drill, sung(4)], now).sure).toEqual([]);
   });
 
   it("are not mixed in an ability either", () => {
@@ -114,7 +160,7 @@ describe("drills and songs", () => {
 
   it("do not take one hard place, sung over and over, for a pattern", () => {
     const loop = run(times(60, mark({ at: 500, step: 5, entry: 90 })));
-    expect(weakPatterns([sung(1), loop], now)).toEqual([{ name: "4度上がる", count: 60, rate: null }]);
+    expect(weakPatterns([sung(1), loop], now)).toEqual({ sure: [], open: [{ name: "4度上がる", step: 5, count: 60, rate: null }] });
   });
 });
 

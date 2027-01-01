@@ -51,6 +51,10 @@ export interface Prefs {
   /** Practice next to other work: what is sung, and for how many minutes (0: until stopped). */
   asideKind: "one" | "two" | "phrase" | "whole";
   asideMinutes: number;
+  /** When each of the last takes looked at was opened first (by its id). */
+  seenTakes: Record<string, string>;
+  /** What of the menu was gone through to its end, and on which day. */
+  finished: { day: string; what: string[] };
   /** The day singing was ended to spare the voice. */
   restedOn: string;
   /** Karaoke: draw the reference singer's raw pitch line. */
@@ -96,6 +100,8 @@ const store = createStore<Prefs>({
   asideKind: "one",
   asideMinutes: 10,
   restedOn: "",
+  seenTakes: {},
+  finished: { day: "", what: [] },
   ...loadPrefs(),
 });
 
@@ -118,4 +124,17 @@ export function setPrefs(patch: Partial<Prefs>) {
   } catch {
     // Storage may be unavailable (private mode); preferences just won't persist.
   }
+}
+
+/** Notes that a part of the day's menu was gone through to its end. */
+export function finishedToday(what: "warmup" | "moves" | `plan:${string}`) {
+  const day = new Date().toDateString();
+  const { finished } = store.get();
+  setPrefs({ finished: { day, what: [...new Set([...(finished.day === day ? finished.what : []), what])] } });
+}
+
+/** Notes that a take was looked at. */
+export function sawTake(id: string) {
+  const { seenTakes } = store.get();
+  if (!seenTakes[id]) setPrefs({ seenTakes: Object.fromEntries([...Object.entries(seenTakes), [id, new Date().toISOString()]].slice(-100)) });
 }

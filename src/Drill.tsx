@@ -3,7 +3,7 @@ import { audioError, keepAwake, openAudio, type Audio } from "./audio";
 import { Back, Check, Choices, Meter, useFrame } from "./controls";
 import { prepareCanvas } from "./graph";
 import { currentView, go } from "./nav";
-import { getPrefs, usePrefs, type Prefs } from "./prefs";
+import { finishedToday, getPrefs, usePrefs, type Prefs } from "./prefs";
 import { centsOff, freqToMidi, midiName, midiToFreq, VOICE_PRESETS } from "./theory";
 import { drillLog } from "./progress/records";
 import { AID_LABELS, MODES, Trainer, type Mode, type Settings, type TrainerState } from "./trainer";
@@ -33,8 +33,8 @@ function hintFor({ headphones, slide, mode }: Prefs): string {
   return "イヤホンなしの場合、ピアノが鳴っている間は判定しません。";
 }
 
-/** Starts a drill as it was last set. Called from a tap, so audio and the microphone can start. */
-export async function startDrill(onLoading: (text: string) => void) {
+/** Starts a drill as it was last set, but for `change`. Called from a tap, so audio and the microphone can start. */
+export async function startDrill(onLoading: (text: string) => void, change: Partial<Settings> = {}) {
   const from = currentView();
   const audio = await openAudio();
   const home = VOICE_PRESETS.find((p) => p.id === getPrefs().voice)!.home;
@@ -42,7 +42,7 @@ export async function startDrill(onLoading: (text: string) => void) {
   const notes = Array.from({ length: 20 }, (_, i) => home - 6 + i);
   await audio.sound.loadPiano(notes, (loaded, total) => onLoading(`ピアノ読み込み中… ${loaded}/${total}`));
   if (currentView() !== from) return; // left while the piano was loading
-  go({ id: "practice", audio, settings: { home, ...getPrefs() } });
+  go({ id: "practice", audio, settings: { home, ...getPrefs(), ...change } });
 }
 
 export function Setup() {
@@ -115,7 +115,7 @@ export function Practice({ audio: { ctx, sound, tracker }, settings }: { audio: 
     };
     tracker.start();
     keepAwake(true);
-    void trainer.run();
+    void trainer.run().then(() => trainer.state.phase === "done" && finishedToday("warmup"));
     return () => {
       trainer.stop();
       tracker.stop();

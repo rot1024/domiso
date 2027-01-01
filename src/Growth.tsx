@@ -4,6 +4,7 @@ import { partsDone } from "./karaoke/SongShape";
 import { usePrefs } from "./prefs";
 import { abilities, attention, noteStates, weakPatterns, type Ability } from "./progress/abilities";
 import { measurable, type Run } from "./progress/marks";
+import { TENDS } from "./progress/menu";
 import { useRecords } from "./progress/records";
 import { useSongs } from "./Songs";
 
@@ -52,7 +53,10 @@ function Change({ value, was, unit, up }: Ability) {
 
 function Voice({ runs }: { runs: Run[] }) {
   const figures = useMemo(() => abilities(runs), [runs]);
-  const weak = useMemo(() => weakPatterns(runs), [runs]);
+  const weak = useMemo(() => {
+    const { sure, open } = weakPatterns(runs);
+    return [...sure.slice(0, 5), ...open.slice(0, 2)];
+  }, [runs]);
   const both = useMemo(() => attention(runs), [runs]);
   return (
     <div className="columns">
@@ -73,11 +77,11 @@ function Voice({ runs }: { runs: Run[] }) {
           <div key={p.name} className="figure">
             <span>{p.name}</span>
             <b className={p.rate === null ? "open" : ""}>{p.rate === null ? "調べ中" : `${p.rate}%`}</b>
-            <small>{p.count}回</small>
+            <small>{p.count}回{p.tends ? `・${TENDS[p.tends]}` : ""}</small>
           </div>
         ))}
         <p className="hint">
-          {weak.length ? "一発で入れた割合です。回数が少ないうちは、割合を出しません。" : "ほかより外しやすいと言える形は、まだ見つかっていません。"}
+          {weak.length ? "一発で入れた割合です。新しいほうから100回までで出します。回数が少ないうちは、割合を出しません。" : "ほかより外しやすいと言える形は、まだ見つかっていません。"}
         </p>
       </section>
       {both && (

@@ -46,6 +46,12 @@ export interface Run {
   marks: Mark[];
   /** Sung without looking, next to other work: kept apart from what is sung with full attention. */
   aside?: boolean;
+  /** What it was sung for, if not the chord drill or the song itself: two notes at a time, a practice plan, or a part of the song. */
+  kind?: "moves" | "plan" | "part";
+  /** The practice plan it was sung for. */
+  planId?: string;
+  /** The stretch of the song that was sung, in song seconds. */
+  span?: [number, number];
   /** Notes that went by while the microphone may have heard the speakers, and so could not be judged. */
   unjudged?: number;
 }
@@ -210,7 +216,7 @@ export class SongLog {
     const unjudged = alone || !heard.length ? 0 : song.notes.filter(went).length;
     if (!marks.length && !unjudged) return;
     const at = new Date().toISOString();
-    this.onRun({ id, at, source: "song", songKey: this.songKey, speed, help, latencyMs, marks, ...(unjudged ? { unjudged } : {}) });
+    this.onRun({ id, at, source: "song", songKey: this.songKey, speed, help, latencyMs, marks, span: [heard[0].t, heard[heard.length - 1].t], ...(unjudged ? { unjudged } : {}) });
   }
 
   /** Ends the stretch sung so far. */

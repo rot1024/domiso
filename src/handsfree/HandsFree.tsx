@@ -9,7 +9,7 @@ import type { Song } from "../karaoke/song";
 import { partsOf } from "../karaoke/SongShape";
 import { songKey } from "../karaoke/take";
 import { currentView, go } from "../nav";
-import { getPrefs, setPrefs, usePrefs, type Prefs } from "../prefs";
+import { finishedToday, getPrefs, setPrefs, usePrefs, type Prefs } from "../prefs";
 import { noteStates, standing } from "../progress/abilities";
 import { SongLog, type Run } from "../progress/marks";
 import { drillLog, getRuns, judgesSongs, recordRun } from "../progress/records";
@@ -46,15 +46,17 @@ export interface HandsFreeStart {
   audio: Audio;
   /** The song to be sung, whole or in phrases; null for notes. */
   song: { song: Song; whole: boolean; voice: Media | null; inst: Media | null; original: Media | null } | null;
+  /** Two notes at a time with full attention, as part of the day's menu: about one move, or what is missed most. */
+  focus?: { step: number | null; minutes: number };
 }
 
 /** Starts as it was last set. Called from a tap, so audio and the microphone can start. */
-export async function startHandsFree(onLoading: (text: string) => void) {
+export async function startHandsFree(onLoading: (text: string) => void, focus?: HandsFreeStart["focus"]) {
   const from = currentView();
   const { song, files } = getLibrary();
   const kind = kindFor(getPrefs().asideKind, song);
   const sung =
-    song && ofSong(kind)
+    song && !focus && ofSong(kind)
       ? { song, whole: kind === "whole", original: kind === "whole" ? files.media(song.originalFile) : null, voice: files.media(song.vocalsFile ?? song.audioName), inst: files.media(song.instFile) }
       : null;
   const audio = await openAudio();
@@ -64,7 +66,7 @@ export async function startHandsFree(onLoading: (text: string) => void) {
   const notes = Array.from({ length: 32 }, (_, i) => home - 12 + i);
   await Promise.all([audio.sound.loadPiano(notes, (loaded, total) => onLoading(`ピアノ読み込み中… ${loaded}/${total}`)), sung?.voice?.unlocked, sung?.inst?.unlocked, sung?.original?.unlocked]);
   if (currentView() !== from) return; // left while the piano was loading
-  go({ id: "handsfree", start: { audio, song: sung } });
+  go({ id: "handsfree", start: { audio, song: sung, focus } });
 }
 
 const homeOf = (prefs: Prefs) => VOICE_PRESETS.find((p) => p.id === prefs.voice)!.home;
@@ -172,7 +174,7 @@ const WORDS: Record<Phase, [string, string]> = {
   done: ["おわり", ""],
 };
 
-export function HandsFree({ start: { audio, song } }: { start: HandsFreeStart }) {
+export function HandsFree({ start: { audio, song, focus } }: { start: HandsFreeStart }) {
   const [session, setSession] = useState<HandsFreeSession | null>(null);
   const [s, setState] = useState<HandsFreeState | null>(null);
   const [error, setError] = useState("");
@@ -182,7 +184,10 @@ export function HandsFree({ start: { audio, song } }: { start: HandsFreeStart })
     let log: SongLog | null = null;
     const course = (): Course => {
       const runs = getRuns();
-      if (!song) return { kind: "notes", notes: new NoteCourse(prefs.asideKind === "one" ? 1 : 2, homeOf(prefs), moveCounts(runs.filter((r) => r.source === "drill"))) };
+      if (!song) {
+        const size = !focus && prefs.asideKind === "one" ? 1 : 2;
+        return { kind: "notes", notes: new NoteCourse(size, homeOf(prefs), moveCounts(runs.filter((r) => r.source === "drill")), Math.random, focus?.step) };
+      }
       const { whole } = song;
       const alone = judgesSongs(prefs);
       const backing = alone && !!song.inst;
@@ -215,14 +220,15 @@ export function HandsFree({ start: { audio, song } }: { start: HandsFreeStart })
       return { kind: "phrases", player, phrases: phrasesToSing(song.song, runs.filter((r) => r.songKey === key)), backing };
     };
     audio.sound.speech = prefs.speech;
-    const mark = drillLog(true);
-    const run = new HandsFreeSession(course(), audio.sound, audio.tracker, { minutes: prefs.asideMinutes, tolerance: prefs.tolerance, alone: judgesSongs(prefs), onMark: (m) => mark(m, "cue") });
+    const mark = drillLog(focus ? { kind: "moves" } : { aside: true });
+    const run = new HandsFreeSession(course(), audio.sound, audio.tracker, { minutes: focus?.minutes ?? prefs.asideMinutes, tolerance: prefs.tolerance, alone: judgesSongs(prefs), onMark: (m) => mark(m, "cue") });
     run.onState = setState;
     setSession(run);
     setState(run.state);
     keepAwake(true);
     run
       .run()
+      .then(() => focus && run.state.phase === "done" && finishedToday("moves"))
       .catch((e) => {
         console.error(e);
         setError(e instanceof Error ? e.message : String(e));
@@ -236,7 +242,7 @@ export function HandsFree({ start: { audio, song } }: { start: HandsFreeStart })
       log?.stop();
       keepAwake(false);
     };
-  }, [audio, song]);
+  }, [audio, song, focus]);
 
   const left = useLive(() => session?.left ?? null);
   if (!s) return <main id="handsfree" className="screen" />;

@@ -50,11 +50,14 @@ export class NoteCourse {
     private home: number,
     private counts: Counts = new Map(),
     private rand = Math.random,
+    /** The one move every set is about. */
+    private only: number | null = null,
   ) {}
 
   /** Starts a set about the move most likely to be missed, other than those of the last sets. */
   newTheme() {
     if (this.size === 1) return;
+    if (this.only !== null) return void (this.theme = this.only);
     const open = MOVES.filter((m) => !this.themes.includes(m));
     const worst = Math.max(...open.map((m) => risk(this.counts, m)));
     const equal = open.filter((m) => risk(this.counts, m) === worst);
