@@ -28,6 +28,8 @@ export interface Mark {
   drift: number | null;
   /** How late the voice started after a rest. */
   late: number | null;
+  /** How late (negative: early) the voice went on to it from the note before. */
+  shift?: number;
   vowel?: Vowel;
   /** Where the note is in the song, in seconds. */
   at?: number;
@@ -100,7 +102,7 @@ type Measured = Pick<Mark, "length" | "entry" | "settle" | "steady" | "drift" | 
 
 /** Measures a note that should sound from `start` to `end`; null if it was not sung, or not listened to throughout. */
 export function measure(points: Point[], target: number, start: number, end: number, rest: boolean): Measured | null {
-  if (end - start < SHORTEST) return null;
+  if (end - start < SHORTEST - 1e-6) return null;
   const inside = points.filter((p) => p.t >= start && p.t < end);
   const voiced = inside.flatMap((p) => (p.m === null ? [] : [{ t: p.t, c: off(p.m, target) }]));
   const expected = (end - start) / SAMPLE;
@@ -151,20 +153,109 @@ interface Heard {
   m: number | null;
 }
 
+/** So much earlier or later, in seconds, it is not the same note sung out of time any more. */
+const OUT_OF_TIME = 0.4;
+/** Out of time is believed only if it explains what was sung this much better, in cents: an uncertain pitch is no lateness. */
+const DOUBT = 30;
+/** Further off than this it is another note, however far. */
+const ELSEWHERE = 150;
+
+/** Each note keeps at least this much, if it is that long: the pitch it begins with is over by then. */
+const KEPT = 0.2;
+
+/** A note in real seconds; `midi` is null if it is not known for certain. */
+interface Sounding {
+  start: number;
+  midi: number | null;
+}
+
+/**
+ * When the voice went on to each of some notes sung without a rest. Found for all of them together, so that each keeps
+ * a time of its own: one that was left out is then off, instead of being no note at all. The last may go on for `room`.
+ */
+export function moveTimes(points: Point[], notes: Sounding[], end: number, room = Infinity): number[] {
+  const voiced = points.flatMap((p) => (p.m === null ? [] : [{ t: p.t, m: p.m }]));
+  const before = (t: number) => {
+    let [a, b] = [0, voiced.length];
+    while (a < b) {
+      const mid = (a + b) >> 1;
+      if (voiced[mid].t < t - 1e-6) a = mid + 1;
+      else b = mid;
+    }
+    return a;
+  };
+  const most = Math.round(OUT_OF_TIME / SAMPLE);
+  const around = Array.from({ length: 2 * most + 1 }, (_, j) => j - most);
+  /** For each time the note may begin: the least cost of all before it, and when the note before it then began. */
+  let ways = [{ t: notes[0].start, cost: 0, from: -1 }];
+  const all = [ways];
+  for (let i = 1; i <= notes.length; i++) {
+    const { midi, start } = notes[i - 1];
+    const until = notes[i]?.start ?? end;
+    const first = before(ways[0].t);
+    const costs = [0];
+    for (const p of voiced.slice(first, before(until + OUT_OF_TIME))) costs.push(costs[costs.length - 1] + (midi === null ? 0 : Math.min(ELSEWHERE, Math.abs(off(p.m, midi)))));
+    const sum = (t: number) => costs[Math.min(costs.length - 1, Math.max(0, before(t) - first))];
+    const least = Math.min(KEPT, until - start) - 1e-6;
+    const sums = ways.map((w) => sum(w.t));
+    // What is not known for certain would take in any wrong beginning or end of the notes next to it.
+    const open = notes[i] && midi !== null && notes[i].midi !== null;
+    ways = (notes[i] ? (open ? around : [0]) : around.filter((j) => j >= 0 && j * SAMPLE <= room + 1e-6)).map((j) => {
+      const t = until + j * SAMPLE;
+      let best = { t, cost: Infinity, from: -1 };
+      ways.forEach((w, k) => {
+        const cost = w.cost + sum(t) - sums[k] + (notes[i] ? DOUBT * Math.abs(j) : 0);
+        if (t - w.t >= least && cost < best.cost) best = { t, cost, from: k };
+      });
+      return best;
+    });
+    all.push(ways);
+  }
+  const times: number[] = [];
+  for (let i = notes.length, k = ways.reduce((a, w, j) => (w.cost < ways[a].cost ? j : a), 0); i > 0; i--) {
+    k = all[i][k].from;
+    times.unshift(all[i - 1][k].t);
+  }
+  return times;
+}
+
 /** The notes of a song sung in one stretch at one speed. Notes the transcription was unsure of tell nothing about the singer. */
 export function songMarks(song: SongNote[], targets: { midi: number }[], heard: Heard[], speed: number, dos?: number[]): Mark[] {
   if (!heard.length) return [];
   const points = heard.map((p) => ({ t: p.t / speed, m: p.m }));
   const [from, to] = [heard[0].t, heard[heard.length - 1].t];
+  const joined = (i: number) => i > 0 && i < song.length && (song[i].start - song[i - 1].end) / speed < REST;
+  // Sung out of time, a note is not out of tune: each is measured from when the voice went on to it, until it left.
+  const starts: number[] = [];
+  song.forEach((n, i) => {
+    if (joined(i)) return;
+    let last = i;
+    while (joined(last + 1)) last++;
+    const line = song.slice(i, last + 1).map((x, k) => ({ start: x.start / speed, midi: x.doubt?.length ? null : targets[i + k].midi }));
+    if (song[last].end < from || n.start > to) return void starts.push(...line.map((x) => x.start));
+    starts.push(...moveTimes(points, line, song[last].end / speed, song[last + 1] ? (song[last + 1].start - song[last].end) / speed : Infinity));
+  });
   return song.flatMap((n, i) => {
-    if (n.doubt?.length || n.start < from - SAMPLE || n.end > to + 2 * SAMPLE) return [];
+    if (n.doubt?.length || n.start < from - SAMPLE || n.end > to + 2 * SAMPLE || (n.end - n.start) / speed < SHORTEST) return [];
     const before = song[i - 1];
     const gap = before ? (n.start - before.end) / speed : Infinity;
     const rest = gap >= REST;
-    const near = points.filter((p) => p.t >= n.start / speed - REST && p.t < n.end / speed);
-    const made = measure(near, targets[i].midi, n.start / speed, n.end / speed, rest);
+    const start = starts[i];
+    const moved = start - n.start / speed;
+    const room = song[i + 1] ? Math.max(0, (song[i + 1].start - n.end) / speed) : Infinity;
+    const at = (from: number, to: number) => measure(points.filter((p) => p.t >= from - REST && p.t < to), targets[i].midi, from, to, rest);
+    // The next note may begin sooner or later; before a rest, a late one may end as much later.
+    const own = Math.max(n.end / speed, start + Math.min(KEPT, (n.end - n.start) / speed));
+    const until = joined(i + 1) ? Math.min(starts[i + 1], own + Math.max(0, starts[i + 1] - song[i + 1].start / speed)) : Math.min(Math.max(own, n.end / speed + moved), n.end / speed + room, Math.max(n.end, to) / speed + SAMPLE);
+    const near = Math.abs(moved) < OUT_OF_TIME - SAMPLE / 2 ? at(start, until) : null;
+    // Where that tells nothing, the voice did not go on to it in time: then it counts as it was at its own time.
+    const found = near?.entry != null;
+    const made = found ? near : at(n.start / speed, n.end / speed);
     if (!made) return [];
     const vowel = vowelOf(song, i);
+    // Nothing tells when the voice went on, if it was not heard before, or kept its pitch, or not near enough.
+    const told = joined(i) && !before.doubt?.length && Math.round(n.midi - before.midi) % 12 !== 0 && found && made.entry !== null && Math.abs(off(targets[i].midi + made.entry / 100, targets[i - 1].midi)) > ENTRY_OK;
+    const came = told && points.some((p) => p.m !== null && p.t < start - 1e-6 && p.t >= before.start / speed) ? points.find((p) => p.m !== null && p.t >= start - 1e-6)?.t : undefined;
     return [
       {
         midi: Math.round(targets[i].midi),
@@ -172,6 +263,7 @@ export function songMarks(song: SongNote[], targets: { midi: number }[], heard: 
         rest,
         ...(dos ? { degree: degreeOf(n.midi, dos[i]) } : {}),
         ...made,
+        ...(came === undefined || Math.abs(came - n.start / speed) > OUT_OF_TIME ? {} : { shift: Math.round((came - n.start / speed) * 1000) + 0 }),
         ...(vowel ? { vowel } : {}),
         at: n.start,
       },

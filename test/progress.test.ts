@@ -37,6 +37,108 @@ describe("measuring a note", () => {
   });
 });
 
+describe("singing out of time", () => {
+  const line = [64, 60, 62, 67].map((midi, i) => ({ start: 1 + i * 0.5, end: 1.5 + i * 0.5, midi }));
+  /** Each move so many seconds late, with a slide of 50 ms and a vibrato, which blur when it was. */
+  const sing = (late: number[], { wrong = {} as Record<number, number>, wide = 0.3, speed = 1 } = {}) =>
+    voice(0, 4 / speed, (t) => {
+      const s = t * speed;
+      if (s < 1 || s > 3.3) return null;
+      const pitch = (i: number) => line[i].midi + (wrong[i] ?? 0);
+      let i = 0;
+      while (i < 3 && s >= line[i + 1].start + late[i] * speed) i++;
+      const into = i ? t - (line[i].start / speed + late[i - 1]) : 1;
+      return (into < 0.05 ? pitch(i - 1) + ((pitch(i) - pitch(i - 1)) * into) / 0.05 : pitch(i)) + wide * Math.sin(t * 2 * Math.PI * 5.5);
+    }).map((p) => ({ ...p, t: p.t * speed }));
+  const marks = (...of: Parameters<typeof sing>) => songMarks(line, line, sing(...of), of[1]?.speed ?? 1);
+  const hits = (ms: Mark[]) => ms.map((m) => m.entry !== null && Math.abs(m.entry) <= 50);
+
+  it("is not singing out of tune", () => {
+    for (const late of [[0, 0, 0], [0.25, 0.25, 0.25], [0.3, 0, 0], [-0.2, 0, -0.2], [0.1, -0.1, 0.35]]) {
+      const ms = marks(late);
+      expect(hits(ms), late.join()).toEqual([true, true, true, true]);
+      for (const m of ms) expect(Math.abs(m.steady ?? 0), late.join()).toBeLessThanOrEqual(30);
+      ms.slice(1).forEach((m, i) => expect(Math.abs(m.shift! - late[i] * 1000), late.join()).toBeLessThanOrEqual(100));
+    }
+    expect(marks([0.2, 0.2, 0.2], { speed: 0.7 }).slice(1).every((m) => Math.abs(m.shift! - 200) <= 75)).toBe(true);
+  });
+
+  it("is still out of tune if the note was wrong, late or not", () => {
+    expect(hits(marks([0, 0, 0], { wrong: { 1: 1 } }))).toEqual([true, false, true, true]);
+    expect(hits(marks([0.25, 0, 0], { wrong: { 1: 1 } }))).toEqual([true, false, true, true]);
+  });
+
+  it("is no excuse for a move that was not made", () => {
+    // The voice stays on mi where it should go down to do.
+    const ms = marks([0, 0, 0], { wrong: { 1: 4 } });
+    expect(hits(ms)).toEqual([true, false, true, true]);
+    expect(ms[1].shift).toBeUndefined();
+  });
+
+  /** Short notes, sung as [pitch, seconds]. */
+  const short = (midis: number[], length: number, sung: [number | null, number][]) => {
+    const song = midis.map((midi, i) => ({ midi, start: 1 + i * length, end: 1 + (i + 1) * length }));
+    const points: Point[] = [];
+    let end = 1;
+    for (let t = 0; t < 0.999; t += 0.025) points.push({ t, m: null });
+    for (const [m, sec] of [...sung, [null, 0.6] as const]) {
+      for (const from = end; end < from + sec - 1e-6; end += 0.025) points.push({ t: end, m });
+    }
+    return songMarks(song, song, points, 1);
+  };
+  it("does not make a note disappear that was left out", () => {
+    expect(hits(short([64, 60, 62], 0.25, [[64, 0.5], [62, 0.25]]))).toEqual([true, false, true]); // stayed on mi
+    expect(hits(short([65, 64, 62], 0.5, [[65, 0.65], [62, 0.85]]))).toEqual([true, false, true]); // from fa to re at once
+    expect(hits(short([64, 60, 62, 60], 0.5, [[64, 1], [62, 0.5], [60, 0.5]]))).toEqual([true, false, true, true]);
+  });
+  it("does not lose a move that was not made where the voice stops", () => {
+    expect(hits(short([64, 60], 0.5, [[64, 1]]))).toEqual([true, false]);
+    expect(hits(short([64, 60, 62], 0.5, [[64, 0.9], [null, 0.1], [62, 0.5]]))).toEqual([true, false, true]);
+    // The recording ends with the note.
+    const two = [{ start: 1, end: 1.5, midi: 64 }, { start: 1.5, end: 2, midi: 60 }];
+    expect(hits(songMarks(two, two, voice(0.9, 2, () => 64), 1))).toEqual([true, false]);
+  });
+  it("leaves room for notes that are a little apart", () => {
+    const apart = [{ start: 1, end: 1.5, midi: 64 }, { start: 1.5, end: 1.85, midi: 60 }, { start: 1.95, end: 2.5, midi: 62 }];
+    const at = (move: number) => songMarks(apart, apart, voice(0, 3, (t) => (t < 1 || t > 2.5 ? null : t < move ? 64 : t < 1.95 ? 60 : 62)), 1);
+    expect(hits(at(1.95))).toEqual([true, false, true]);
+    expect(hits(at(1.7))).toEqual([true, true, true]);
+  });
+  it("has its limits", () => {
+    const late = (sec: number, silent = false) => short([64, 60], 1, [[64, silent ? 1 : 1 + sec], [null, silent ? sec : 0], [60, 1 - sec]])[1];
+    expect(hits([late(0.35), late(0.5), late(0.55)])).toEqual([true, false, false]);
+    expect(late(0.5)).not.toHaveProperty("shift");
+    expect(late(0.6, true)).not.toHaveProperty("shift");
+  });
+  it("does not excuse a wrong beginning after a doubtful note", () => {
+    const song = [{ start: 1, end: 1.5, midi: 60, doubt: ["pitch" as const] }, { start: 1.5, end: 2.5, midi: 64 }];
+    expect(songMarks(song, song, voice(0, 3, (t) => (t < 1 ? null : t < 1.8 ? 63 : 64)), 1)[0].entry).toBe(-100);
+  });
+  it("is found in fast passages, too", () => {
+    const ms = short([64, 62, 60, 62, 64], 0.25, [[64, 0.45], [62, 0.25], [60, 0.25], [62, 0.25], [64, 0.25]]);
+    expect(hits(ms)).toEqual([true, true, true, true, true]);
+    for (const m of ms.slice(1)) expect(m.shift).toBeCloseTo(200, -1);
+  });
+  it("does not excuse a pitch in between", () => {
+    const [, m] = short([64, 63], 0.8, [[64, 0.8], [63.6, 0.3], [63, 0.5]]);
+    expect([m.entry, m.shift]).toEqual([60, undefined]);
+    expect(hits(short([60, 61, 63], 0.3, [[60.35, 0.3], [60.7, 0.3], [63, 0.3]]))).toEqual([true, true, true]);
+  });
+  it("counts from when the voice comes back after a breath", () => {
+    expect(short([64, 60], 0.8, [[64, 0.75], [null, 0.3], [60, 0.55]])[1]).toMatchObject({ entry: 0, shift: 250 });
+    expect(short([64, 60], 0.8, [[null, 0.8], [60, 0.8]])[0]).not.toHaveProperty("shift");
+  });
+
+  it("is told apart from the delay of the device", () => {
+    const late = (...of: number[][]) => {
+      const run = (l: number[], i: number): Run => ({ id: String(i), at: new Date(1000 + i).toISOString(), source: "song", speed: 1, help: "none", marks: [...marks(l), ...marks(l)] });
+      return abilities(Array.from({ length: 12 }, (_, i) => run(of[i % of.length], i)), 10_000).find((a) => a.id === "late")!.value;
+    };
+    expect(late([0.2, 0.2, 0.2])).toBe(0);
+    expect(late([0.3, 0, 0])).toBe(33);
+  });
+});
+
 describe("marks of a song", () => {
   const notes = [
     { start: 1, end: 2, midi: 60, lyric: "きゃ" },

@@ -50,6 +50,20 @@ function unevenness(runs: Run[]): number | null {
   return middle(all);
 }
 
+/** Later than this, in ms, and the next note is heard to be late. */
+const LATE = 150;
+
+/** Percent of the moves made late: against the run's own average, which the delay of the device is part of. */
+function lateMoves(runs: Run[]): number | null {
+  const all = runs.flatMap((r) => {
+    const shifts = r.marks.flatMap((m) => (m.shift === undefined ? [] : [m.shift]));
+    if (r.source !== "song" || shifts.length < 5) return [];
+    const usual = median(shifts);
+    return shifts.map((x) => x - usual > LATE);
+  });
+  return all.length >= ENOUGH ? (all.filter(Boolean).length / all.length) * 100 : null;
+}
+
 /** How differently the same note of a song is started each time. */
 function variation(runs: Run[]): number | null {
   const same = new Map<string, number[]>();
@@ -73,6 +87,7 @@ const ABILITIES: (Omit<Ability, "value" | "was"> & { of: (runs: Run[], marks: Ma
   { id: "steady", label: "合ったあとのずれ", unit: "¢", up: false, of: (_, ms) => middle(numbers(ms.map((m) => m.steady)).map(Math.abs)) },
   { id: "drift", label: "伸ばす間のずれ", unit: "¢", up: false, of: (_, ms) => middle(numbers(ms.map((m) => m.drift)).map(Math.abs)) },
   { id: "move", label: "続けて次の音へ移る", unit: "%", up: true, of: (_, ms) => firstHits(ms.filter((m) => !m.rest && m.step)) },
+  { id: "late", label: "次の音へ遅れて移る", unit: "%", up: false, of: lateMoves },
   { id: "start", label: "出だしのばらつき", unit: "ms", up: false, of: unevenness },
   { id: "same", label: "くり返したときの差", unit: "¢", up: false, of: variation },
 ];
