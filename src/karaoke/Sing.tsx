@@ -82,7 +82,7 @@ export function Sing({ start: { ctx, tracker, player, section, back } }: { start
   const playSection = ({ start, end }: Section) => {
     player.playRange(Math.max(0, start - LOOP_LEAD), Math.min(player.duration, end + 0.5), () => {
       const score = player.rangeScore(start, end);
-      setMessage(`${++pass.current}回目 ${score === null ? "（声が聞こえませんでした）" : `${score}点`}`);
+      setMessage(`${++pass.current}回目 ${score === null ? "（声が聞こえませんでした）" : `音程正解率 ${score}%`}`);
       // A breath before going round again.
       setTimeout(() => {
         if (!gone.current && !player.isPlaying && player.position >= end) playSection({ name: "", start, end });
@@ -94,7 +94,7 @@ export function Sing({ start: { ctx, tracker, player, section, back } }: { start
     const log = new SongLog(player, songKey(player.song), hearing(), (r) => recordRun(section ? { ...r, kind: "part" } : r));
     let recorder: TakeRecorder | null = null;
     try {
-      if (getPrefs().recordTakes && typeof MediaRecorder !== "undefined") recorder = new TakeRecorder(ctx, tracker, player);
+      if (getPrefs().recordTakes && typeof MediaRecorder !== "undefined") recorder = new TakeRecorder(ctx, tracker, player, section);
     } catch (e) {
       console.error(e);
       setMessage("録音を始められなかったので、テイクは残りません");
@@ -209,7 +209,7 @@ function Readout({ player, heard, tolerance }: { player: KaraokePlayer; heard: R
 
 function resultText(player: KaraokePlayer): string {
   const { score, notesHit, notesTotal, bias } = player.result();
-  const text = `スコア ${score}点・音符 ${notesHit}/${notesTotal}`;
+  const text = `音程正解率 ${score}%・音符 ${notesHit}/${notesTotal}`;
   if (bias === null || Math.abs(bias) < 8) return text;
   return `${text}・全体に${Math.abs(bias) >= 20 ? "" : "やや"}${bias < 0 ? "低め" : "高め"} (${bias > 0 ? "+" : ""}${Math.round(bias)}¢)`;
 }

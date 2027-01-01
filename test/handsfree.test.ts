@@ -324,8 +324,8 @@ describe("singing a whole song", () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(starts).toEqual([0, 17, 27]);
     expect(over).toBe(true);
-    expect(heard).toContain("「80点。いちばん外したのは、「サビ」の所です」");
-    expect(heard.at(-1)).toBe("「終わりです。1回、通して歌いました。最後は80点です」");
+    expect(heard).toContain("「音程正解率80%。いちばん外したのは、「サビ」の所です」");
+    expect(heard.at(-1)).toBe("「終わりです。1回、通して歌いました。最後は音程正解率80%です」");
   });
 });
 

@@ -6,10 +6,14 @@ import { median } from "../pitch";
 import { getPrefs, sawTake, setPrefs, usePrefs } from "../prefs";
 import type { Sound } from "../sound";
 import { midiToFreq } from "../theory";
-import { voiceOffset } from "./files";
+import { Compare, type HeardNote } from "./Compare";
+import type { OwnVoice } from "./own-voice";
+import { openMedia, voiceOffset } from "./files";
 import { Graph } from "./Graph";
 import { openLesson } from "./Lesson";
+import type { Kind } from "./expression";
 import { getLibrary, storedChanged } from "./library";
+import { decodeForAnalysis, pitchInWorker, type Job } from "./load";
 import { makePlan, type Plan, type PlanPhrase } from "./plan";
 import { KaraokePlayer } from "./player";
 import { noteAt } from "./song";
@@ -45,6 +49,11 @@ export function Replay({ take }: { take: Take }) {
   const mine = useRef<{ url: string; speed: number } | null>(null);
   const current = useRef<KaraokePlayer | null>(null);
   const building = useRef(0);
+  /** The take's pitch as fine as the original's, and how far finding it has come. */
+  const [own, setOwn] = useState<OwnVoice | null>(null);
+  const [finding, setFinding] = useState("自分の声を調べています…");
+  const [heard, setHeard] = useState<HeardNote | null>(null);
+  const stopPair = useRef(() => {});
   useEffect(() => sawTake(take.id), [take]);
   const trace = () => take.points.map((p) => ({ t: p.t, midi: p.m }));
 
@@ -96,6 +105,16 @@ export function Replay({ take }: { take: Take }) {
   };
 
   useEffect(() => {
+    let job: Job<unknown> | null = null;
+    let gone = false;
+    const analyse = async (wav: Blob, speed: number) => {
+      const { samples } = await decodeForAnalysis(await wav.arrayBuffer());
+      if (gone) return;
+      const pitch = pitchInWorker(samples, (r) => setFinding(`自分の声を調べています… ${Math.round(r * 100)}%`));
+      job = pitch;
+      const found = await pitch.promise;
+      if (!gone) setOwn({ ...found, speed });
+    };
     const open = async () => {
       const { song } = getLibrary();
       if (!song) return;
@@ -108,10 +127,17 @@ export function Replay({ take }: { take: Take }) {
       setPrefs({ rSpeed: laid.speed });
       setMessage("線をタップすると、その音の「自分の声 → 正しい音」を聞き比べられます");
       keepAwake(true);
+      analyse(laid.wav, laid.speed).catch((e) => gone || setFinding(`自分の声を調べられませんでした: ${e instanceof Error ? e.message : e}`));
       await rebuild();
     };
-    open().catch((e) => setMessage(`テイクを開けませんでした: ${e instanceof Error ? e.message : e}`));
+    open().catch((e) => {
+      setMessage(`テイクを開けませんでした: ${e instanceof Error ? e.message : e}`);
+      setFinding("テイクを開けなかったので、比べられませんでした。");
+    });
     return () => {
+      gone = true;
+      job?.cancel();
+      stopPair.current();
       building.current++;
       current.current?.stop();
       if (mine.current) URL.revokeObjectURL(mine.current.url);
@@ -121,6 +147,7 @@ export function Replay({ take }: { take: Take }) {
 
   /** Plays, looping between A and B when both are set. */
   const play = (p: KaraokePlayer, { a, b }: Loop) => {
+    stopPair.current();
     if (a === null || b === null || b <= a) return p.play();
     // Range playback clears scores in the range; replay keeps the take's, so reload them each pass.
     const pass = (start: number) => {
@@ -165,8 +192,67 @@ export function Replay({ take }: { take: Take }) {
     setPrefs({ rSpeed });
     if (player) player.speed = rSpeed;
   };
+  /** Plays the original around a note, and then the take. Once more stops it. */
+  const hearBoth = async (note: number, kind: Kind) => {
+    const again = heard?.note === note && heard.kind === kind;
+    stopPair.current();
+    const { song, files } = getLibrary();
+    if (again || !player || !mine.current || !song) return;
+    player.stop();
+    const n = song.notes[note];
+    const [from, to] = [Math.max(0, n.start - 0.6), Math.min(song.duration, n.end + 0.5)];
+    seek(n.start);
+    const { url, speed } = mine.current;
+    // Both inside the tap. At the speed the take was sung at, so that the two can be compared.
+    const parts = [
+      { who: "original", channel: "voice", media: files.media(song.vocalsFile ?? song.audioName), at: voiceOffset(song) + from, rate: speed },
+      { who: "self", channel: "mine", media: openMedia(url), at: getPrefs().rOffsetMs / 1000 + from / speed, rate: 1 },
+    ] as const;
+    if (!parts[0].media) setMessage("お手本の音声がないので、自分の声だけを鳴らします");
+    let on = true;
+    let wake = () => {};
+    const wait = (sec: number) =>
+      new Promise<void>((done) => {
+        const timer = setTimeout(done, sec * 1000);
+        wake = () => {
+          clearTimeout(timer);
+          done();
+        };
+      });
+    const stop = () => {
+      on = false;
+      for (const p of parts) p.media?.el.pause();
+      wake();
+      setHeard(null);
+      stopPair.current = () => {};
+    };
+    stopPair.current = stop;
+    try {
+      const { ctx } = await openPlayback();
+      await Promise.all(parts.map((p) => p.media?.unlocked));
+      for (const { who, channel, media, at, rate } of parts) {
+        if (!on) return;
+        if (!media) continue;
+        setHeard({ note, kind, who });
+        // Through a gain, as an element's own volume cannot be set on iOS.
+        const gain = ctx.createGain();
+        gain.gain.value = getPrefs().volumes[channel] ?? 1;
+        ctx.createMediaElementSource(media.el).connect(gain).connect(ctx.destination);
+        media.el.currentTime = Math.max(0, at);
+        media.el.playbackRate = rate;
+        await media.el.play();
+        await wait((to - from) / speed);
+        media.el.pause();
+        if (on) await wait(0.3);
+      }
+    } catch (e) {
+      if (on) setMessage(`鳴らせませんでした: ${e instanceof Error ? e.message : e}`);
+    }
+    if (on) stop();
+  };
   /** Plays what you sang on the note there, then the right pitch. */
   const compareAt = (t: number) => {
+    stopPair.current();
     const i = player ? noteAt(player.notes, t) : -1;
     if (!player || i < 0) return;
     const n = player.notes[i];
@@ -187,7 +273,7 @@ export function Replay({ take }: { take: Take }) {
   return (
     <main id="replay" className="screen">
       <header className="status">
-        <span>{`${take.title}（${new Date(take.created).toLocaleString()}・${take.score}点）`}</span>
+        <span>{`${take.title}（${new Date(take.created).toLocaleString()}・音程正解率 ${take.score}%）`}</span>
         {player && <Time player={player} dragged={dragged} />}
       </header>
       {player ? <Graph player={player} tolerance={prefs.tolerance} showContour={prefs.showContour} onTap={compareAt} /> : <canvas className="tall" />}
@@ -208,6 +294,15 @@ export function Replay({ take }: { take: Take }) {
         <span>{`A ${at(loop.a)} – B ${at(loop.b)}`}</span>
         <button onClick={clearLoop}>解除</button>
       </div>
+      <section className="compare">
+        <h2>お手本との表現の違い（タップでお手本 → 自分）</h2>
+        {player && own ? (
+          <Compare song={player.song} own={own} shift={prefs.rOffsetMs / 1000} names={player.names} heard={heard} onHear={(note, kind) => void hearBoth(note, kind)} />
+        ) : (
+          <p className="hint">{finding}</p>
+        )}
+        <p className="hint">イヤホンなしで録ったテイクでは、お手本の声がマイクに入り、自分の表現として数えることがあります。</p>
+      </section>
       <section>
         <h2>苦手フレーズ（タップで繰り返し再生）</h2>
         {plan?.focus.map((id) => {

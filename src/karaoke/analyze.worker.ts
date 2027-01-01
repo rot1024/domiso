@@ -1,5 +1,5 @@
 import type { Heard, Lyrics } from "./align-lyrics";
-import { analyze, analyzeWithLyrics } from "./analyze";
+import { analyze, analyzeWithLyrics, voicePitch } from "./analyze";
 import { applyGrid } from "./grid";
 import { findHarmony } from "./harmony";
 import { detectBeats } from "./tempo";
@@ -11,6 +11,8 @@ export interface AnalysisRequest {
   sung?: { lyrics: Lyrics; heard: Heard };
   /** The backing at the same rate and on the same timeline: its drums and bass mark the beat more clearly. */
   backing?: Float32Array;
+  /** Finds the pitch and nothing else, as voicePitch does. */
+  pitchOnly?: boolean;
 }
 
 // Typed loosely: the project compiles against the DOM lib, not the WebWorker one.
@@ -19,8 +21,9 @@ const scope = self as unknown as {
   postMessage: (m: unknown) => void;
 };
 
-function work({ samples, sampleRate, sung, backing }: AnalysisRequest) {
+function work({ samples, sampleRate, sung, backing, pitchOnly }: AnalysisRequest) {
   const options = { onProgress: (ratio: number) => scope.postMessage({ type: "progress", ratio }) };
+  if (pitchOnly) return voicePitch(samples, sampleRate, options);
   const found = sung
     ? analyzeWithLyrics(samples, sampleRate, sung.lyrics, sung.heard, options)
     : analyze(samples, sampleRate, options);

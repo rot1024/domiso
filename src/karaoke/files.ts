@@ -14,6 +14,22 @@ export interface Media {
  */
 export const plainName = (name: string) => name.normalize("NFC");
 
+/**
+ * A fresh audio element (an element can feed Web Audio only once). iOS lets media start only from a tap, so it is started
+ * muted right away, inside the tap, and stopped.
+ */
+export function openMedia(url: string): Media {
+  const el = new Audio(url);
+  el.preload = "auto";
+  el.muted = true;
+  const unlocked = el
+    .play()
+    .then(() => el.pause())
+    .catch(() => {})
+    .finally(() => (el.muted = false));
+  return { el, unlocked };
+}
+
 /** A song's audio files, by file name, for playback through audio elements. */
 export class AudioFiles {
   private files = new Map<string, Blob>();
@@ -39,24 +55,13 @@ export class AudioFiles {
     this.urls.delete(name);
   }
 
-  /**
-   * A fresh audio element for one of the files (an element can feed Web Audio only once).
-   * iOS lets media start only from a tap, so it is started muted right away, inside the tap, and stopped.
-   */
+  /** An audio element for one of the files, as openMedia gives it. */
   media(fileName: string | undefined): Media | null {
     const name = plainName(fileName ?? "");
     const file = this.files.get(name);
     if (!file) return null;
     if (!this.urls.has(name)) this.urls.set(name, URL.createObjectURL(file));
-    const el = new Audio(this.urls.get(name));
-    el.preload = "auto";
-    el.muted = true;
-    const unlocked = el
-      .play()
-      .then(() => el.pause())
-      .catch(() => {})
-      .finally(() => (el.muted = false));
-    return { el, unlocked };
+    return openMedia(this.urls.get(name)!);
   }
 
   /** Once the files are not needed any more. */

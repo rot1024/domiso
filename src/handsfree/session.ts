@@ -451,10 +451,11 @@ export class HandsFreeSession {
       const sung = this.state.sung + 1;
       await this.guarded(async () => {
         const score = judged ? player.rangeScore(0, player.duration) : null;
-        this.set({ phase: "sung", sung, tally: score === null ? "" : `${score}点` });
+        const rate = score === null ? "" : `音程正解率${score}%`;
+        this.set({ phase: "sung", sung, tally: rate });
         this.sound.chime();
         await this.wait(1);
-        if (score !== null) await this.say(`${score}点。${worstPart(player, parts)}`);
+        if (rate) await this.say(`${rate}。${worstPart(player, parts)}`);
       });
     }
   }

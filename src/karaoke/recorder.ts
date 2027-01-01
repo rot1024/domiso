@@ -15,6 +15,8 @@ export class TakeRecorder {
     ctx: AudioContext,
     tracker: PitchTracker,
     private player: KaraokePlayer,
+    /** The part that is sung, if it is not the whole song. */
+    private part: { start: number; end: number } | null = null,
   ) {
     this.start = ctx.currentTime;
     this.recorder = new MediaRecorder(tracker.stream);
@@ -35,7 +37,8 @@ export class TakeRecorder {
     const { song } = this.player;
     // Scored now, over what was actually sung: going back to sing again would clear it.
     const last = points.at(-1);
-    const score = (last && this.player.rangeScore(0, last.t)) ?? 0;
+    const from = this.part?.start ?? points.reduce((t, p) => Math.min(t, p.t), Infinity);
+    const score = (last && this.player.rangeScore(from, Math.min(last.t, this.part?.end ?? Infinity))) ?? 0;
     const stopped = new Promise<void>((r) => (recorder.onstop = () => r()));
     if (recorder.state !== "inactive") {
       recorder.stop();

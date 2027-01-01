@@ -46,9 +46,7 @@ export interface Options {
 /** Turns a mono vocal recording into a pitch contour and semitone-quantized notes. */
 export function analyze(samples: Float32Array, sampleRate: number, options: Options = {}): Analysis {
   const { raw, hopSamples, hop } = track(samples, sampleRate, options);
-  let contour = raw;
-  const loud = loudFrames(samples, sampleRate, hopSamples, raw.length);
-  contour = contour.map((m, i) => (loud[i] ? m : null));
+  let contour = loudOnly(raw, samples, sampleRate, hopSamples);
   const level = levelDb(samples, sampleRate, hopSamples, contour.length);
   if (options.ignoreBelow !== undefined) {
     const on = keptSinging(contour, level, hop, options.ignoreBelow);
@@ -60,6 +58,28 @@ export function analyze(samples: Float32Array, sampleRate: number, options: Opti
   const sung = segment(contour, offsetCents / 100, hop, syllableOnsets(samples, sampleRate));
   const notes = joinConsonants(sung, level, hop);
   return { contour: contour.map(round2), hop, offsetCents, notes };
+}
+
+/** Microphones are left at their own level, which may be far lower than that of a finished recording. */
+const LEVEL = 0.5;
+const MOST_GAIN = 100;
+
+/** The pitch alone, of a voice recorded with a microphone. `samples` are made louder in place. */
+export function voicePitch(samples: Float32Array, sampleRate: number, options: Options = {}): Pick<Analysis, "contour" | "hop"> {
+  // The peaks of every 50 ms, so that a knock on the microphone does not count for the whole. Where nothing was recorded there is
+  // no sound at all, which tells nothing about how loud the voice is.
+  const step = Math.round(sampleRate * 0.05);
+  const peaks: number[] = [];
+  for (let i = 0; i < samples.length; i += step) {
+    let peak = 0;
+    for (let j = i; j < Math.min(samples.length, i + step); j++) peak = Math.max(peak, Math.abs(samples[j]));
+    if (peak) peaks.push(peak);
+  }
+  const loud = percentile(peaks, 0.95);
+  const gain = peaks.length ? Math.min(MOST_GAIN, LEVEL / loud) : 1;
+  for (let i = 0; i < samples.length; i++) samples[i] *= gain;
+  const { raw, hopSamples, hop } = track(samples, sampleRate, options);
+  return { contour: bridgeGaps(loudOnly(raw, samples, sampleRate, hopSamples, true)).map(round2), hop };
 }
 
 /**
@@ -90,8 +110,13 @@ function track(samples: Float32Array, sampleRate: number, { onProgress }: Option
   return { raw: trackPitch(samples, sampleRate, hopSamples, onProgress), hopSamples, hop: hopSamples / sampleRate };
 }
 
-/** The voice threshold adapts to the recording: a fraction of its loud level, above the noise floor. */
-function loudFrames(samples: Float32Array, sampleRate: number, hopSamples: number, frames: number): boolean[] {
+function loudOnly(contour: (number | null)[], samples: Float32Array, sampleRate: number, hopSamples: number, inPart = false): (number | null)[] {
+  const loud = loudFrames(samples, sampleRate, hopSamples, contour.length, inPart);
+  return contour.map((m, i) => (loud[i] ? m : null));
+}
+
+/** The voice threshold adapts to the recording (`inPart`: to what there is of it): a fraction of its loud level, above the noise floor. */
+function loudFrames(samples: Float32Array, sampleRate: number, hopSamples: number, frames: number, inPart: boolean): boolean[] {
   const half = Math.round(sampleRate * 0.015);
   const rms = Float32Array.from({ length: frames }, (_, i) => {
     let sum = 0;
@@ -100,7 +125,7 @@ function loudFrames(samples: Float32Array, sampleRate: number, hopSamples: numbe
     for (let j = a; j < b; j++) sum += samples[j] * samples[j];
     return Math.sqrt(sum / Math.max(1, b - a));
   });
-  const sorted = Float32Array.from(rms).sort();
+  const sorted = (inPart ? rms.filter((x) => x > 0) : Float32Array.from(rms)).sort();
   const threshold = Math.max(QUIET_RMS, (sorted[Math.floor(sorted.length * 0.95)] ?? 0) * QUIET_SHARE);
   return Array.from(rms, (x) => x >= threshold);
 }

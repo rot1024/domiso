@@ -252,7 +252,7 @@ function ofSong(song: MenuSong, before: Run[], today: Run[], start: number, fini
     kind: "step",
     step: { kind: "review", take },
     title: "歌った結果を見る",
-    why: `${song.title}、前回は${take.score}点。直すフレーズを選び出す`,
+    why: `${song.title}、前回の音程正解率は${take.score}%。直すフレーズを選び出す`,
     minutes: 2,
     done: !!song.seen[take.id],
   });

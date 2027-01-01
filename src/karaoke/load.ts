@@ -36,6 +36,12 @@ export function analyzeInWorker(
   return follow(worker, { samples, sampleRate: ANALYSIS_RATE, ...more } satisfies AnalysisRequest, samples, onProgress);
 }
 
+/** The pitch of a take's voice. `samples` are given away here too. */
+export function pitchInWorker(samples: Float32Array, onProgress: (ratio: number) => void): Job<Pick<Analysis, "contour" | "hop">> {
+  const worker = new Worker(new URL("./analyze.worker.ts", import.meta.url), { type: "module" });
+  return follow(worker, { samples, sampleRate: ANALYSIS_RATE, pitchOnly: true } satisfies AnalysisRequest, samples, onProgress);
+}
+
 /** Finds the harmony of a song in its voice, as findHarmony does, which gives the notes anew. `samples` are given away here too. */
 export function harmonyInWorker(samples: Float32Array, { notes, contour, hop, offsetCents }: HarmonyRequest["song"], onProgress: (ratio: number) => void): Job<SongNote[]> {
   const worker = new Worker(new URL("./harmony.worker.ts", import.meta.url), { type: "module" });

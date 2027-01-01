@@ -161,7 +161,7 @@ export function stepText(step: NextStep, onSing: () => void): { title: string; t
   if (step.kind === "review") {
     return {
       title: "歌った結果を見る",
-      text: `前回は${step.take.score}点。どのフレーズから直すかを、録音から選び出します。`,
+      text: `前回の音程正解率は${step.take.score}%。どのフレーズから直すかを、録音から選び出します。`,
       button: "直す所を見る",
       act: () => openReplay(step.take),
     };
@@ -307,7 +307,7 @@ function Stored({ plans, takes }: { plans: Plan[]; takes: Take[] }) {
           <p className="hint">テイクはこの端末に保存されます。「保存して削除」でファイルに書き出して端末から消せます（ファイルを開けば戻せます）。</p>
           {takes.map((t) => (
             <div key={t.id} className="take">
-              <span>{`${new Date(t.created).toLocaleString()}・${t.score}点・${(t.audio.size / 1e6).toFixed(1)}MB`}</span>
+              <span>{`${new Date(t.created).toLocaleString()}・音程正解率 ${t.score}%・${(t.audio.size / 1e6).toFixed(1)}MB`}</span>
               <button onClick={() => openReplay(t)}>リプレイ</button>
               <button onClick={() => downloadTake(t)}>保存</button>
               <button

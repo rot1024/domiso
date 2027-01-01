@@ -464,6 +464,62 @@ input[type="range"] {
   border-color: var(--accent);
 }
 
+.expression-counts {
+  width: 100%;
+  max-width: 420px;
+  margin: 8px 0 14px;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.expression-counts :is(th, td) {
+  padding: 7px 8px;
+  text-align: right;
+  border-bottom: 1px solid var(--border);
+}
+
+.expression-counts :is(th:first-child) {
+  text-align: left;
+}
+
+.expression-counts thead th {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 400;
+}
+
+.expression-counts svg {
+  width: 16px;
+  height: 16px;
+  margin-right: 8px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+.compare h3 {
+  margin: 10px 0 6px;
+  font-size: 0.85rem;
+}
+
+.compare .phrase-row {
+  min-height: 44px;
+  color: var(--muted);
+}
+
+.compare .phrase-row b {
+  color: var(--text);
+  font-size: 1.05rem;
+}
+
+.compare .more {
+  width: 100%;
+  padding: 10px;
+  font-size: 0.85rem;
+}
+
 button.plan {
   margin-top: 8px;
 }
@@ -1703,15 +1759,25 @@ html:has(#edit) {
     margin: 0;
   }
 
-  #replay > section:nth-of-type(1) {
-    grid-column: 1;
+  #replay > section.compare {
+    grid-column: 1 / -1;
+  }
+
+  .compare .differences {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 24px;
   }
 
   #replay > section:nth-of-type(2) {
-    grid-column: 2;
+    grid-column: 1;
   }
 
   #replay > section:nth-of-type(3) {
+    grid-column: 2;
+  }
+
+  #replay > section:nth-of-type(4) {
     grid-column: 3;
   }
 

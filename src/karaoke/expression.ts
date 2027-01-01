@@ -55,6 +55,8 @@ interface Limits {
   swinging: number;
 }
 const SURE: Limits = { scoop: 0.7, dip: 0.9, end: 1, off: 0.1, up: 0.7, down: 1, swing: 0.3, swings: 5, swinging: 0.4 };
+/** What may pass for one next to a clear one, when two voices are compared. */
+const FAINT: Limits = { scoop: 0.5, dip: 0.65, end: 0.7, off: 0.07, up: 0.5, down: 0.7, swing: 0.2, swings: 4, swinging: 0.3 };
 /** What is enough to measure what someone says is there. */
 const TOLD: Limits = { scoop: 0.3, dip: 0.35, end: 0.35, off: 0, up: 0.35, down: 0.35, swing: 0.1, swings: 3, swinging: 0 };
 
@@ -268,6 +270,9 @@ function told(song: Song, i: number, kinds: Kind[]): Expression[] {
   const of = (kind: Kind) => (e: Expression) => e.kind === kind;
   return KINDS.filter((k) => kinds.includes(k)).map((kind) => sure.find(of(kind)) ?? faint.find(of(kind)) ?? { kind });
 }
+
+/** Whether a note is sung with something like it, if less clearly than what is marked. */
+export const faintlyAt = (song: Song, i: number, kind: Kind) => find(song, i, FAINT).some((e) => e.kind === kind);
 
 /** What was found last in a recording. */
 interface Found {
