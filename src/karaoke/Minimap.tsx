@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, type PointerEvent, type RefObject } from "react";
 import { clock, useFrame } from "../controls";
+import type { HarmonySpan } from "./harmony";
 import type { KaraokePlayer } from "./player";
 import type { SheetNote } from "./sheet";
 
 interface Props {
   notes: SheetNote[];
+  harmonies: HarmonySpan[];
   /** When the chosen note is sung. */
   at: number | null;
   duration: number;
@@ -15,7 +17,7 @@ interface Props {
 }
 
 /** The whole song in the width of the page. The frame shows the part that is seen below, and can be dragged. */
-export const Minimap = memo(function Minimap({ notes, at, duration, scale, player, scroller }: Props) {
+export const Minimap = memo(function Minimap({ notes, harmonies, at, duration, scale, player, scroller }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
@@ -87,6 +89,9 @@ export const Minimap = memo(function Minimap({ notes, at, duration, scale, playe
       onPointerCancel={up}
     >
       <svg viewBox={`0 0 ${duration} 100`} preserveAspectRatio="none">
+        {harmonies.map((s) => (
+          <rect key={s.first} x={s.start} width={s.end - s.start} height={100} />
+        ))}
         <path d={plain} />
         <path className="doubtful" d={doubtful} />
       </svg>

@@ -1,5 +1,6 @@
 import { drawSemitoneGrid, prepareCanvas } from "../graph";
 import { atEnd, describe, expressionsOf, LABELS, SHAPES, type Kind } from "./expression";
+import { harmonySpans, sideName } from "./harmony";
 import type { KaraokePlayer } from "./player";
 import { noteAt } from "./song";
 
@@ -22,6 +23,7 @@ const BAR_HEIGHT = 0.8;
 const MAX_JUMP = 2.5;
 
 const EXPRESSION = "#ff9ed2";
+const HARMONY = "#b9a2ff";
 const shapes = new Map<Kind, Path2D>();
 const shapeOf = (kind: Kind) => shapes.get(kind) ?? shapes.set(kind, new Path2D(SHAPES[kind])).get(kind)!;
 
@@ -77,6 +79,21 @@ export class KaraokeView {
         g.lineTo(x(b), h);
       }
       g.stroke();
+    }
+
+    // Where another part sings along, along the bottom.
+    for (const s of harmonySpans(p.notes)) {
+      if (s.end < now - past || s.start > now + future) continue;
+      const [x0, x1] = [Math.max(0, x(s.start)), Math.min(w, x(s.end))];
+      g.fillStyle = "rgba(185,162,255,0.07)";
+      g.fillRect(x0, 0, x1 - x0, h);
+      g.fillStyle = HARMONY;
+      g.fillRect(x0, h - 3 * dpr, x1 - x0, 3 * dpr);
+      g.font = `${11 * dpr}px system-ui`;
+      const name = sideName(s.side, x(s.end) - x(s.start), (s.side === "both" ? 54 : 42) * dpr);
+      const width = g.measureText(name).width;
+      // The name stays in sight as long as its span does.
+      g.fillText(name, Math.min(x0 + 4 * dpr, Math.max(x(s.start) + 4 * dpr, x1 - width - 4 * dpr)), h - 7 * dpr);
     }
 
     // Bars: upcoming in blue, the current one brighter, finished ones green or red by how well they went.

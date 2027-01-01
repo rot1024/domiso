@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef, type MouseEvent, type PointerEvent } from "react";
 import { midiName } from "../theory";
 import { atEnd, LABELS, SHAPES, type Expression } from "./expression";
+import { harmonySpans, sideName } from "./harmony";
 import { addNote, moveEnd, moveNote, moveStart, setMidi, snap, type Sheet, type SheetNote } from "./sheet";
 import type { Song } from "./song";
 
@@ -207,10 +208,23 @@ export const Roll = memo(function Roll({ song, sheet, names, expressions, select
     return out.filter((l) => l.line >= 0);
   }, [sheet.notes]);
   const current = sheet.notes[selected]?.line;
+  const harmony = useMemo(() => harmonySpans(sheet.notes), [sheet.notes]);
 
   return (
     <svg ref={svg} className="roll" width={width} height={height} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onClick={click}>
       {back}
+      {harmony.map((s) => (
+        <g key={s.first} className="harmony">
+          <rect x={s.start * scale} y={RULER} width={(s.end - s.start) * scale} height={wordsTop - RULER} />
+          <rect className="edge" x={s.start * scale} y={wordsTop - 4} width={(s.end - s.start) * scale} height={3} />
+          {/* Again and again, to be in sight wherever the picture is. */}
+          {Array.from({ length: Math.ceil(((s.end - s.start) * scale) / 400) }, (_, k) => k * 400).map((x) => (
+            <text key={x} x={s.start * scale + x + 4} y={wordsTop - 8}>
+              {sideName(s.side, (s.end - s.start) * scale - x, s.side === "both" ? 54 : 42)}
+            </text>
+          ))}
+        </g>
+      ))}
       {sheet.notes.map((n, i) => (
         <Bar key={i} index={i} start={n.start} end={n.end} midi={n.midi} lyric={n.lyric ?? ""} doubtful={!!n.doubt?.length} name={names[i]} on={i === selected} {...{ scale, row, wordsTop }} y={y(n.midi)} />
       ))}

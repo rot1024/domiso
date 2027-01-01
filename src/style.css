@@ -1117,6 +1117,10 @@ html:has(#edit) {
   height: 35px;
 }
 
+.minimap rect {
+  fill: rgba(185, 162, 255, 0.28);
+}
+
 .minimap path {
   fill: none;
   stroke: var(--accent);
@@ -1307,6 +1311,23 @@ html:has(#edit) {
   fill: none;
   stroke: #ff9ed2;
   stroke-width: 1.8;
+}
+
+.roll .harmony {
+  pointer-events: none;
+}
+
+.roll .harmony rect {
+  fill: rgba(185, 162, 255, 0.09);
+}
+
+.roll .harmony .edge,
+.roll .harmony text {
+  fill: #b9a2ff;
+}
+
+.roll .harmony text {
+  font-size: 11px;
 }
 
 .roll .word rect {

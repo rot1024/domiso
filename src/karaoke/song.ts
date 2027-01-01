@@ -15,7 +15,11 @@ export interface SongNote {
   doubt?: Doubt[];
   /** How it is sung, where that was set by hand; without it, it is found from the contour (see expressionsOf). */
   expr?: Kind[];
+  /** Where another part is sung along with this note, if there is one. */
+  harmony?: Side;
 }
+
+export type Side = "above" | "below" | "both";
 
 export type Doubt = "time" | "pitch";
 
@@ -115,6 +119,7 @@ export function parseSong(text: string): Song {
     }
     if (n.lyric !== undefined && typeof n.lyric !== "string") throw new Error("解析データが壊れています");
     if (n.doubt !== undefined && !Array.isArray(n.doubt)) throw new Error("解析データが壊れています");
+    if (n.harmony !== undefined && !["above", "below", "both"].includes(n.harmony)) throw new Error("解析データが壊れています");
     if (n.expr !== undefined && !(Array.isArray(n.expr) && n.expr.every((k: unknown) => typeof k === "string"))) throw new Error("解析データが壊れています");
   }
   for (const k of ["lyrics", "sections"]) {

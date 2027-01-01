@@ -20,6 +20,7 @@ import { analyze, analyzeWithLyrics } from "../src/karaoke/analyze";
 import { encodeWav, renderMelody } from "../src/karaoke/melody";
 import { melodyToMidi } from "../src/karaoke/midi";
 import { applyGrid } from "../src/karaoke/grid";
+import { findHarmony, harmonySpans, SIDES } from "../src/karaoke/harmony";
 import { detectBeats } from "../src/karaoke/tempo";
 import { soundRange } from "../src/karaoke/trim";
 import { serializeSong, type Song, withDoubts } from "../src/karaoke/song";
@@ -195,6 +196,8 @@ function main() {
         console.warn("  拍がはっきりしないので、音符は声のとおりにします");
       }
     }
+    step("ハモリを探しています");
+    result.notes = findHarmony(samples, ANALYSIS_RATE, result);
 
     // 4. Output.
     step("書き出し中");
@@ -236,6 +239,7 @@ function main() {
     console.log(`
 完了（${((Date.now() - started) / 1000).toFixed(0)}秒）: ${outDir}
   ${jsonFile}  音符 ${result.notes.length} 個・声 ${voiced.toFixed(0)}秒 / ${song.duration.toFixed(0)}秒・全体のずれ ${result.offsetCents}¢
+  ハモリ: ${harmonySpans(result.notes).map((s) => `${clock(s.start)}〜${clock(s.end)}（${SIDES[s.side]}）`).join("、") || "見つかりませんでした"}
   ${vocalsFile}
   ${instFile}${values.inst ? "（公式インスト）" : "（AI 分離）"}
   ${originalFile}（原曲。前後の無音だけカット）
@@ -247,6 +251,8 @@ function main() {
     rmSync(work, { recursive: true, force: true });
   }
 }
+
+const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
 /** Separation by audio-separator. Model stems are named differently ("Instrumental" or "Other"); both become inst. */
 function separate(separator: string[], source: string, model: string, modelDir: string, work: string, vocalsOnly: boolean) {

@@ -1,6 +1,7 @@
 import type { Heard, Lyrics } from "./align-lyrics";
 import { analyze, analyzeWithLyrics } from "./analyze";
 import { applyGrid } from "./grid";
+import { findHarmony } from "./harmony";
 import { detectBeats } from "./tempo";
 
 export interface AnalysisRequest {
@@ -20,15 +21,16 @@ const scope = self as unknown as {
 
 function work({ samples, sampleRate, sung, backing }: AnalysisRequest) {
   const options = { onProgress: (ratio: number) => scope.postMessage({ type: "progress", ratio }) };
-  const result = sung
+  const found = sung
     ? analyzeWithLyrics(samples, sampleRate, sung.lyrics, sung.heard, options)
     : analyze(samples, sampleRate, options);
+  options.onProgress(1);
   // Without the backing, the syllables of the voice usually carry the beat well enough.
   const song = backing ? samples.map((x, i) => x + (backing[i] ?? 0)) : samples;
-  const grid = applyGrid(result.notes, detectBeats(song, sampleRate), samples.length / sampleRate, "16");
-  if (!grid) return result;
+  const grid = applyGrid(found.notes, detectBeats(song, sampleRate), samples.length / sampleRate, "16");
   // Cells would swallow syllables sung faster than the grid, and their lyrics with them.
-  return { ...result, notes: sung ? result.notes : grid.notes, tempo: grid.tempo };
+  const result = { ...found, notes: grid && !sung ? grid.notes : found.notes, ...(grid ? { tempo: grid.tempo } : {}) };
+  return { ...result, notes: findHarmony(samples, sampleRate, result) };
 }
 
 scope.onmessage = (e) => {

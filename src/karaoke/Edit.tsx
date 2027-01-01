@@ -7,9 +7,11 @@ import type { Sound } from "../sound";
 import { midiName, midiToFreq } from "../theory";
 import { describe, expressionsOf, KINDS, LABELS, SHAPES } from "./expression";
 import { applyMix, checkingChannels, FIRST_MIX, MixChecks, openChecking } from "./checking";
-import { markUnsaved, saveSong, type AudioFiles, type Holder } from "./files";
+import { markUnsaved, saveSong, voiceOffset, type AudioFiles, type Holder } from "./files";
+import { harmonySpans } from "./harmony";
 import { notesDo, solfa } from "./key";
 import { lineGroups } from "./lyric-panel";
+import { ANALYSIS_RATE, decodeForAnalysis, harmonyInWorker } from "./load";
 import { Minimap } from "./Minimap";
 import type { KaraokePlayer } from "./player";
 import { layoutOf, Roll, RowNames } from "./Roll";
@@ -95,6 +97,8 @@ export function Edit({ start }: { start: EditStart }) {
   }, [song.keys, shown.notes, fixedDo]);
   const expressions = useMemo(() => expressionsOf({ ...song, notes: shown.notes }), [song.contour, shown.notes]);
   const expressive = expressions.filter((e) => e.length).length;
+  const harmonies = useMemo(() => harmonySpans(shown.notes), [shown.notes]);
+  const phrase = useMemo(() => lineGroups(song).find((g) => g.first <= index && index <= g.last), [song, index]);
   // By the notes that count: while one is dragged, the rows stay where they are.
   const layout = useMemo(() => layoutOf(now.notes, room), [now.notes, room]);
   /** With rows as low as they get. The panels below give way to this much, as they can be scrolled. */
@@ -281,6 +285,64 @@ export function Edit({ start }: { start: EditStart }) {
     if (i >= 0) goTo(i);
   };
 
+  const nextHarmony = () => {
+    const s = harmonies.find((s) => s.first > index) ?? harmonies[0];
+    if (s) goTo(s.first);
+  };
+  const voice = files.get(song.vocalsFile ?? song.audioName);
+  /** How far the search for harmony is, while it runs. */
+  const [searching, setSearching] = useState<number | null>(null);
+  /** What came of it. */
+  const [foundText, setFoundText] = useState("");
+  const search = useRef<() => void>(() => {});
+  useEffect(() => () => search.current(), []);
+  const findHarmonies = async () => {
+    if (!voice) return;
+    const base = now;
+    let gone = false;
+    search.current = () => (gone = true);
+    setSearching(0);
+    setError("");
+    setFoundText("");
+    try {
+      const { samples } = await decodeForAnalysis(await voice.arrayBuffer());
+      if (gone) return;
+      const job = harmonyInWorker(samples.slice(Math.round(voiceOffset(song) * ANALYSIS_RATE)), song, setSearching);
+      search.current = () => ((gone = true), job.cancel());
+      const found = await job.promise;
+      // A drag goes on from the notes it began with, and would undo what comes in between.
+      while (held.current && !gone) await new Promise((r) => setTimeout(r, 50));
+      if (gone) return;
+      const { notes } = latestNow.current;
+      if (!sheets.sameTimes(notes, base.notes)) setError("調べている間に音符の時刻か高さが変わったので、ハモリの結果は使いませんでした。もう一度調べてください");
+      else {
+        setHistory((h) => (sheets.sameTimes(h.now.notes, base.notes) ? sheets.edited(h, sheets.withHarmony(h.now, found)) : h));
+        if (sheets.withHarmony(latestNow.current, found) !== latestNow.current) markUnsaved(back);
+        const count = harmonySpans(found).length;
+        const replaced = notes.some((n, i) => n.harmony && n.harmony !== found[i].harmony) ? "。前の印と置き換えました（「元に戻す」で戻せます）" : "";
+        setFoundText((count ? `${count}か所見つかりました` : "ハモリは見つかりませんでした") + replaced);
+      }
+    } catch (e) {
+      if (!gone) setError(`ハモリを調べられませんでした: ${e instanceof Error ? e.message : e}`);
+    }
+    if (!gone) setSearching(null);
+  };
+  /** Whether a finger or button is down, and maybe drags a note. */
+  const held = useRef(false);
+  useEffect(() => {
+    const down = () => (held.current = true);
+    const up = () => void setTimeout(() => (held.current = false)); // once the change it made is drawn
+    const ends = ["pointerup", "pointercancel"];
+    window.addEventListener("pointerdown", down);
+    ends.forEach((e) => window.addEventListener(e, up));
+    return () => {
+      window.removeEventListener("pointerdown", down);
+      ends.forEach((e) => window.removeEventListener(e, up));
+    };
+  }, []);
+  const latestNow = useRef(now);
+  latestNow.current = now;
+
   const beeped = useRef<number | null>(null);
   const handlers = {
     onSelect: (i: number, kind: string) => {
@@ -344,6 +406,7 @@ export function Edit({ start }: { start: EditStart }) {
     else if (key === "a") add();
     else if (key === "n") nextDoubt();
     else if (key === "e") nextExpression();
+    else if (key === "h") nextHarmony();
     else if (key === "p") playNote();
     else return;
     e.preventDefault();
@@ -383,7 +446,7 @@ export function Edit({ start }: { start: EditStart }) {
         <button onClick={() => saveSong(song, back)}>保存</button>
       </header>
 
-      <Minimap notes={shown.notes} at={note?.start ?? null} {...{ duration, scale, player, scroller }} />
+      <Minimap notes={shown.notes} harmonies={harmonies} at={note?.start ?? null} {...{ duration, scale, player, scroller }} />
       <div className="roll-box" ref={rollBox} style={{ "--least": `${least}px` } as CSSProperties}>
         <RowNames layout={layout} lit={note?.midi ?? null} />
         <div className="roll-scroll" ref={scroller} style={{ minHeight: layout.height + BAR_ROOM }}>
@@ -452,6 +515,22 @@ export function Edit({ start }: { start: EditStart }) {
             })}
             {note?.expr && act("自動に戻す", "録音から見つけた表現に戻す", () => commit(sheets.findExpressions(now, index)))}
             {expressive > 0 && act(`次の表現へ（${expressive}音）`, "E", nextExpression)}
+          </div>
+          <div className="expressions harmonies" role="group" aria-label="ハモリ">
+            <span className="muted">ハモリ</span>
+            {([["above", "上"], ["below", "下"]] as const).map(([side, label]) => {
+              const on = note?.harmony === side || note?.harmony === "both";
+              return (
+                <button key={side} className={on ? "selected" : ""} aria-pressed={on} disabled={!note} onClick={() => commit(sheets.toggleHarmony(now, index, side))}>
+                  {label}
+                </button>
+              );
+            })}
+            {phrase && phrase.last > index && act("フレーズの終わりまで同じに", "この音の「上・下・なし」を、後ろの音にも付ける", () => commit(sheets.spreadHarmony(now, index, phrase.last)))}
+            {harmonies.length > 0 && act(`次のハモリへ（${harmonies.length}か所）`, "H", nextHarmony)}
+            {voice &&
+              act(searching === null ? "声から調べる" : `調べています… ${Math.round(searching * 100)}%`, "お手本の声から、ハモリのある所を見つける。手で付けたハモリも置き換わる", () => void findHarmonies(), !note || searching !== null)}
+            {foundText && <span className="muted" role="status">{foundText}</span>}
           </div>
           <div className="edit-actions">
             {act("2つに分ける", "再生位置で。位置が音の外なら真ん中で（S）", split)}

@@ -1,5 +1,7 @@
 import type { Analysis, analyzeWithLyrics } from "./analyze";
 import type { AnalysisRequest } from "./analyze.worker";
+import type { HarmonyRequest } from "./harmony.worker";
+import type { SongNote } from "./song";
 
 /** Analysis doesn't need more bandwidth than this, and a lower rate keeps long songs light on phones. */
 export const ANALYSIS_RATE = 22050;
@@ -19,8 +21,8 @@ export async function decodeForAnalysis(data: ArrayBuffer, rate = ANALYSIS_RATE)
 /** `lines` and `doubts` come with lyrics (see analyzeWithLyrics). */
 export type Transcription = Analysis & Partial<Pick<ReturnType<typeof analyzeWithLyrics>, "lines" | "doubts">>;
 
-export interface AnalysisJob {
-  promise: Promise<Transcription>;
+export interface Job<T> {
+  promise: Promise<T>;
   cancel: () => void;
 }
 
@@ -29,10 +31,21 @@ export function analyzeInWorker(
   samples: Float32Array,
   onProgress: (ratio: number) => void,
   more: Pick<AnalysisRequest, "sung" | "backing"> = {},
-): AnalysisJob {
+): Job<Transcription> {
   const worker = new Worker(new URL("./analyze.worker.ts", import.meta.url), { type: "module" });
+  return follow(worker, { samples, sampleRate: ANALYSIS_RATE, ...more } satisfies AnalysisRequest, samples, onProgress);
+}
+
+/** Finds the harmony of a song in its voice, as findHarmony does, which gives the notes anew. `samples` are given away here too. */
+export function harmonyInWorker(samples: Float32Array, { notes, contour, hop, offsetCents }: HarmonyRequest["song"], onProgress: (ratio: number) => void): Job<SongNote[]> {
+  const worker = new Worker(new URL("./harmony.worker.ts", import.meta.url), { type: "module" });
+  const song = { notes, contour, hop, offsetCents };
+  return follow(worker, { samples, sampleRate: ANALYSIS_RATE, song } satisfies HarmonyRequest, samples, onProgress);
+}
+
+function follow<T>(worker: Worker, request: object, samples: Float32Array, onProgress: (ratio: number) => void): Job<T> {
   let cancel = () => {};
-  const promise = new Promise<Transcription>((resolve, reject) => {
+  const promise = new Promise<T>((resolve, reject) => {
     cancel = () => {
       worker.terminate();
       reject(new Error("cancelled"));
@@ -51,7 +64,7 @@ export function analyzeInWorker(
       worker.terminate();
       reject(new Error(e.message || "解析を始められませんでした"));
     };
-    worker.postMessage({ samples, sampleRate: ANALYSIS_RATE, ...more } satisfies AnalysisRequest, [samples.buffer]);
+    worker.postMessage(request, [samples.buffer]);
   });
   return { promise, cancel };
 }

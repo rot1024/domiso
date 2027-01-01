@@ -1,5 +1,5 @@
 import { expressionsOf, type Kind } from "./expression";
-import type { Doubt, LyricLine, Song, SongNote } from "./song";
+import type { Doubt, LyricLine, Side, Song, SongNote } from "./song";
 import { songKey } from "./take";
 
 // The notes of a song while they are corrected by hand. Every change gives a new sheet, so that it can be undone.
@@ -51,11 +51,12 @@ export function songOf(song: Song, { notes, lines }: Sheet): Song {
     ...song,
     key: songKey(song),
     ...(song.lyrics ? { lyrics } : {}),
-    notes: notes.map(({ line: _, lyric, doubt, expr, ...n }) => ({
+    notes: notes.map(({ line: _, lyric, doubt, expr, harmony, ...n }) => ({
       ...n,
       ...(lyric?.trim() ? { lyric: lyric.trim() } : {}),
       ...(doubt?.length ? { doubt } : {}),
       ...(expr ? { expr } : {}), // also none at all, where what was found is not there
+      ...(harmony ? { harmony } : {}),
     })),
   };
 }
@@ -136,6 +137,24 @@ export function toggleExpression(s: Sheet, i: number, song: Song, kind: Kind): S
 /** Goes back to what is found in the recording. */
 export const findExpressions = (s: Sheet, i: number): Sheet => change(s, i, { expr: undefined });
 
+/** Says that another part is sung above or below a note, or not. */
+export function toggleHarmony(s: Sheet, i: number, side: Exclude<Side, "both">): Sheet {
+  const other = side === "above" ? "below" : "above";
+  const has = s.notes[i].harmony;
+  const harmony = !has ? side : has === side ? undefined : has === "both" ? other : "both";
+  return change(s, i, { harmony });
+}
+/** Gives the notes that follow, up to `last`, the same harmony as a note, or none like it. */
+export const spreadHarmony = (s: Sheet, i: number, last: number): Sheet =>
+  withHarmony(s, s.notes.map((n, k) => (k > i && k <= last ? s.notes[i] : n)));
+/** Takes over the harmony of other notes, one for each; the same sheet if nothing changes. */
+export const withHarmony = (s: Sheet, found: SongNote[]): Sheet =>
+  s.notes.every((n, i) => n.harmony === found[i].harmony) ? s : { ...s, notes: s.notes.map((n, i) => ({ ...n, harmony: found[i].harmony })) };
+
+/** Whether what was found in the recording for some notes holds for others too. */
+export const sameTimes = (a: SheetNote[], b: SheetNote[]) =>
+  a === b || (a.length === b.length && a.every((n, i) => n.start === b[i].start && n.end === b[i].end && n.midi === b[i].midi));
+
 /** Kana as syllables: a small kana, っ, ん and ー can't begin one. */
 export const syllables = (text: string): string[] => text.match(/[^ゃゅょぁぃぅぇぉゎっんーャュョァィゥェォヮッン][ゃゅょぁぃぅぇぉゎっんーャュョァィゥェォヮッン]*|^.+/gu) ?? [];
 
@@ -156,13 +175,13 @@ export function splitNote(s: Sheet, i: number, at: number): Sheet {
 /** Only what is sung in one go can become one note. */
 export const canMerge = ({ notes }: Sheet, i: number) => i + 1 < notes.length && notes[i].line === notes[i + 1].line && notes[i + 1].start - notes[i].end < LONG_REST;
 
-/** Joins a note with the next one, keeping the pitch of the longer. */
+/** Joins a note with the next one, keeping the pitch and harmony of the longer. */
 export function mergeNotes(s: Sheet, i: number): Sheet {
   const [a, b] = [s.notes[i], s.notes[i + 1]];
   if (!canMerge(s, i)) return s;
   const words = [a, b].filter((n) => !held(n)).map((n) => n.lyric);
-  const midi = b.end - b.start > a.end - a.start ? b.midi : a.midi;
-  const one: SheetNote = { ...a, end: b.end, midi, lyric: words.length ? words.join("") : a.lyric || b.lyric, doubt: undefined, expr: undefined };
+  const { midi, harmony } = b.end - b.start > a.end - a.start ? b : a;
+  const one: SheetNote = { ...a, end: b.end, midi, harmony, lyric: words.length ? words.join("") : a.lyric || b.lyric, doubt: undefined, expr: undefined };
   return { ...s, notes: [...s.notes.slice(0, i), one, ...s.notes.slice(i + 2)] };
 }
 
@@ -187,7 +206,9 @@ export function addNote(s: Sheet, from: number, to: number, midi: number, durati
   const near = gapTo(a) <= gapTo(b) ? a : b;
   const empty = s.lines.findIndex((l, k) => start < l.end && end > l.start && !notes.some((n) => n.line === k));
   const line = empty >= 0 && (!a || !b || a.line !== b.line) ? empty : gapTo(near) < LONG_REST ? near.line : NO_LINE;
-  const note: SheetNote = { start, end, midi: clamp(Math.round(midi), LOWEST, HIGHEST), line };
+  // Within a stretch of harmony it is part of it.
+  const harmony = a && b && a.harmony === b.harmony && Math.max(gapTo(a), gapTo(b)) < LONG_REST ? a.harmony : undefined;
+  const note: SheetNote = { start, end, midi: clamp(Math.round(midi), LOWEST, HIGHEST), line, ...(harmony ? { harmony } : {}) };
   return { sheet: { ...s, notes: [...notes.slice(0, index), note, ...notes.slice(index)] }, index };
 }
 

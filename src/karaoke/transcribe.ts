@@ -112,7 +112,7 @@ export async function transcribe({ voice, inst }: { voice: File; inst: File | nu
   const { samples, duration } = await decodeForAnalysis(data);
   const backing = inst ? (await decodeForAnalysis(await inst.arrayBuffer())).samples : undefined;
   check();
-  const job = analyzeInWorker(samples, (r) => status(r < 1 ? `音程を解析中… ${Math.round(r * 100)}%` : "音符を作っています…"), {
+  const job = analyzeInWorker(samples, (r) => status(r < 1 ? `音程を解析中… ${Math.round(r * 100)}%` : "音符を作り、ハモリを探しています…"), {
     backing,
     ...(lyrics && heard ? { sung: { lyrics, heard } } : {}),
   });
