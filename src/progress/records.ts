@@ -1,4 +1,4 @@
-import { allPlans, allRuns, saveRun, storedSongs } from "../karaoke/takes-db";
+import { allLessons, allPlans, allRuns, saveRun, storedSongs } from "../karaoke/takes-db";
 import { getPrefs, type Prefs } from "../prefs";
 import { createStore, useStore } from "../store";
 import type { Backup } from "./backup";
@@ -64,7 +64,7 @@ export function drillLog(more: Pick<Run, "aside" | "kind"> = {}): (mark: Mark, h
 }
 
 export async function makeBackup(): Promise<Backup> {
-  const [songs, plans, runs] = await Promise.all([storedSongs(), allPlans(), allRuns()]);
+  const [songs, plans, runs, lessons] = await Promise.all([storedSongs(), allPlans(), allRuns(), allLessons()]);
   return {
     format: "domiso-backup",
     version: 1,
@@ -72,5 +72,6 @@ export async function makeBackup(): Promise<Backup> {
     songs: songs.map(({ key, opened, song }) => ({ key, opened, song })),
     plans,
     runs,
+    lessons,
   };
 }

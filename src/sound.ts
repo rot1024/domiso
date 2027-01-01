@@ -6,6 +6,8 @@ export class Sound {
   private piano: ReturnType<typeof SplendidGrandPiano> | null = null;
   private out: GainNode;
   private tones = new Set<GainNode>();
+  /** Notes of the piano that are not over, also those yet to come, which stopping the piano would not take back. */
+  private notes: { end: number; stop: () => void }[] = [];
   speech = true;
 
   constructor(readonly ctx: AudioContext) {
@@ -33,7 +35,8 @@ export class Sound {
     if (this.piano) {
       // A sung pitch lies between the keys.
       const note = Math.round(midi);
-      this.piano.start({ note, detune: (midi - note) * 100, time: at, duration, velocity });
+      const stop = this.piano.start({ note, detune: (midi - note) * 100, time: at, duration, velocity });
+      this.notes = [...this.notes.filter((n) => n.end > this.ctx.currentTime), { end: at + duration, stop: () => stop() }];
     } else {
       this.tone(midiToFreq(midi), at, duration, 0.25, "triangle");
     }
@@ -44,6 +47,8 @@ export class Sound {
   }
 
   stopAll() {
+    for (const n of this.notes) n.stop();
+    this.notes = [];
     this.piano?.stop();
     for (const g of this.tones) g.disconnect();
     this.tones.clear();

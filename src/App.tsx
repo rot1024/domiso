@@ -10,10 +10,12 @@ import { Replay } from "./karaoke/Replay";
 import { Sing } from "./karaoke/Sing";
 import { addFiles, Transcribe } from "./karaoke/TranscribeScreen";
 import { currentView, go, useView, type View } from "./nav";
+import { loadNotebook } from "./progress/notebook";
 import { loadRecords } from "./progress/records";
 import { Settings } from "./Settings";
 import { Songs } from "./Songs";
 import { Today } from "./Today";
+import { CauseSetup, CauseTrials, Test } from "./trials/Trials";
 import { TunerScreen } from "./TunerScreen";
 import { isWide, useWide } from "./wide";
 
@@ -30,6 +32,7 @@ export function App() {
   useEffect(watchDrops, []);
   useEffect(() => {
     void loadRecords();
+    void loadNotebook();
     void openLast();
   }, []);
   const tab = TAB_OF[view.id];
@@ -38,8 +41,11 @@ export function App() {
   return (
     <>
       {view.id === "home" && <Today />}
-      {(view.id === "songs" || (wide && tab === "songs")) && <Songs beside={wide} songOpen={songOpen} />}
-      {view.id === "growth" && <Growth />}
+      {(view.id === "songs" || (wide && tab === "songs" && view.id !== "cause")) && <Songs beside={wide} songOpen={songOpen} />}
+      {view.id === "growth" && <Growth of={view.of} />}
+      {view.id === "cause" && <CauseSetup from={view.from} />}
+      {view.id === "causeTrials" && <CauseTrials start={view.start} />}
+      {view.id === "test" && <Test start={view.start} />}
       {view.id === "settings" && <Settings />}
       {view.id === "setup" && <Setup />}
       {view.id === "handsfreeSetup" && <HandsFreeSetup />}
@@ -75,6 +81,7 @@ const TAB_OF: Partial<Record<View["id"], Tab>> = {
   karaokeSetup: "songs",
   transcribe: "songs",
   growth: "growth",
+  cause: "songs",
 };
 
 function Tabs({ current }: { current: Tab }) {

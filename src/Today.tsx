@@ -13,7 +13,9 @@ import { setPrefs, usePrefs } from "./prefs";
 import { firstHits, PERIOD_DAYS } from "./progress/abilities";
 import type { Run } from "./progress/marks";
 import { makeMenu, type MenuItem, type MenuSong } from "./progress/menu";
+import { latest, useNotebook } from "./progress/notebook";
 import { judgesSongs, useRecords } from "./progress/records";
+import { startTest } from "./trials/Trials";
 import { useWide } from "./wide";
 
 const dayOf = (d: Date) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
@@ -77,13 +79,16 @@ export function Today() {
   );
   const start = (i: MenuItem) => {
     if (i.kind === "step") return stepText(i.step, () => void guarded(() => startSinging(null))).act();
+    if (i.kind === "cause") return go({ id: "cause", from: i.from });
     void guarded(() => {
       if (i.kind === "warmup") return startDrill(setLoading, { pattern: i.tones, rounds: WARMUP_ROUNDS, ...(i.holdMs ? { holdMs: i.holdMs } : {}) });
       if (i.kind === "moves") return startHandsFree(setLoading, { step: i.step, minutes: i.minutes });
+      if (i.kind === "test") return startTest(setLoading);
       if (i.kind === "whole") return startSinging(null, !i.first);
       return startSinging(i.part, i.kind === "recall");
     });
   };
+  const lesson = latest(useNotebook().lessons ?? [], "todo");
   const resting = prefs.restedOn === today;
   const next = menu.find((i) => !i.done);
   const minutes = menu.filter((i) => !i.done).reduce((n, i) => n + i.minutes, 0);
@@ -142,6 +147,15 @@ export function Today() {
           </button>
         ) : menu.length > 0 && (
           <p className="all-done">今日の分は終わりです。続けて歌っても構いません。</p>
+        )}
+        {lesson && (
+          <section className="card">
+            <h2>レッスンで言われたこと</h2>
+            <p className="todo-note">{lesson.todo.trim()}</p>
+            <button className="link" onClick={() => go({ id: "growth", of: "lessons" })}>
+              レッスンノートを開く
+            </button>
+          </section>
         )}
         {!resting && (
           <section className="card">
@@ -206,8 +220,8 @@ function Recent({ runs }: { runs: Run[] }) {
         const focused = rs.filter((r) => !r.aside);
         const aside = rs.filter((r) => r.aside);
         const [song, drill, other] = [sung(focused, "song"), sung(focused, "drill"), sung(aside, "song") + sung(aside, "drill")];
-        // Moves are chosen for being hard, and would make following the menu look like getting worse.
-        const rate = firstHits(marksOf(focused, "song")) ?? firstHits(marksOf(focused.filter((r) => r.kind !== "moves"), "drill"));
+        // Other exercises are chosen for being hard, and would make following the menu look like getting worse.
+        const rate = firstHits(marksOf(focused, "song")) ?? firstHits(marksOf(focused.filter((r) => !r.kind), "drill"));
         return (
           <div key={day} className="figure">
             <span>{new Date(rs[0].at).toLocaleDateString("ja", { month: "long", day: "numeric", weekday: "short" })}</span>

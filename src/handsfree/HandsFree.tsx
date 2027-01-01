@@ -186,7 +186,7 @@ export function HandsFree({ start: { audio, song, focus } }: { start: HandsFreeS
       const runs = getRuns();
       if (!song) {
         const size = !focus && prefs.asideKind === "one" ? 1 : 2;
-        return { kind: "notes", notes: new NoteCourse(size, homeOf(prefs), moveCounts(runs.filter((r) => r.source === "drill")), Math.random, focus?.step) };
+        return { kind: "notes", notes: new NoteCourse(size, homeOf(prefs), moveCounts(runs.filter((r) => r.source === "drill" && (!r.kind || r.kind === "moves"))), Math.random, focus?.step) };
       }
       const { whole } = song;
       const alone = judgesSongs(prefs);

@@ -76,12 +76,14 @@ const ABILITIES: (Omit<Ability, "value" | "was"> & { of: (runs: Run[], marks: Ma
 /** Next to other work, singing goes worse: mixed in, it would look like getting worse. */
 const focused = (runs: Run[]) => runs.filter((r) => !r.aside);
 
+const usualRun = (r: Run) => r.source === "song" || !r.kind;
+
 const within = (runs: Run[], from: number, to: number) => runs.filter((r) => Date.parse(r.at) > from && Date.parse(r.at) <= to);
 
 /** What the singer can do, over all songs: in the last two weeks, and in the two before. */
 export function abilities(all: Run[], now = Date.now()): Ability[] {
-  // Moves are chosen for being hard: the more of them, the worse it would look.
-  const runs = focused(all).filter((r) => r.kind !== "moves");
+  // Of the exercises only the chord drill: others are chosen for being hard, and the more of them, the worse it would look.
+  const runs = focused(all).filter(usualRun);
   const recent = within(runs, now - PERIOD_DAYS * DAY, now);
   const before = within(runs, now - 2 * PERIOD_DAYS * DAY, now - PERIOD_DAYS * DAY);
   return ABILITIES.map(({ of, ...a }) => {
@@ -131,7 +133,7 @@ export interface Attention {
 export function attention(runs: Run[], now = Date.now()): Attention | null {
   const recent = within(runs, now - PERIOD_DAYS * DAY, now);
   for (const like of COMPARED) {
-    const of = (aside: boolean) => firstHits(recent.filter((r) => (r.aside || r.kind !== "moves") && r.source === like.source && r.help === like.help && !!r.aside === aside).flatMap((r) => r.marks));
+    const of = (aside: boolean) => firstHits(recent.filter((r) => (r.aside || r.kind === undefined || r.kind === "part" || r.kind === "plan") && r.source === like.source && r.help === like.help && !!r.aside === aside).flatMap((r) => r.marks));
     const [focused, aside] = [of(false), of(true)];
     if (focused !== null && aside !== null) return { like, focused: Math.round(focused), aside: Math.round(aside) };
   }
@@ -207,7 +209,7 @@ function tendency(low: number, high: number): Pattern["tends"] {
  * A combination counts only if it is harder than either of its parts.
  */
 export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; open: Pattern[] } {
-  const recent = within(focused(runs), now - 4 * PERIOD_DAYS * DAY, now).sort((a, b) => a.at.localeCompare(b.at));
+  const recent = within(focused(runs).filter((r) => r.kind !== "cause" && r.kind !== "test"), now - 4 * PERIOD_DAYS * DAY, now).sort((a, b) => a.at.localeCompare(b.at));
   const pitches = recent.flatMap((r) => r.marks).flatMap((m) => (m.entry === null ? [] : [m.midi])).sort((a, b) => a - b);
   const range = { low: quantile(pitches, 0.25), high: quantile(pitches, 0.75) };
 
@@ -222,7 +224,7 @@ export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; 
   const groups = new Map<string, Feature & { sung: { hit: boolean; entry: number; among: Alike; place: string }[] }>();
   for (const r of recent) {
     const period = Math.floor((now - Date.parse(r.at)) / (PERIOD_DAYS * DAY));
-    const key = [r.source, r.songKey, r.kind === "moves", r.help, period].join("|");
+    const key = [r.source, r.songKey, r.source === "drill" && r.kind, r.help, period].join("|");
     const among = alike.get(key) ?? { all: { n: 0, hits: 0 }, moved: { n: 0, hits: 0 }, with: new Map() };
     alike.set(key, among);
     for (const m of r.marks) {

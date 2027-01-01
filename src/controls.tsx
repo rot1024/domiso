@@ -29,7 +29,7 @@ export function useLive<T extends string | number | boolean | object | null>(rea
 }
 
 /** The way to the screen this one belongs to. */
-export function Back({ to, children }: { to: "home" | "songs"; children: ReactNode }) {
+export function Back({ to, children }: { to: "home" | "songs" | "karaokeSetup"; children: ReactNode }) {
   return (
     <header className="screen-head">
       <button className="back" onClick={() => go({ id: to } satisfies View)}>

@@ -4,6 +4,7 @@ import type { SongNote } from "../karaoke/song";
 import type { Part } from "../karaoke/SongShape";
 import type { Take } from "../karaoke/take";
 import type { Pattern as Tones } from "../theory";
+import { phrasesOf, worstOf } from "../trials/cause";
 import { abilities, noteStates, weakPatterns, type Pattern } from "./abilities";
 import { measurable, type Run } from "./marks";
 
@@ -33,6 +34,10 @@ export type Task =
   /** Practise by plan, or find in a take what to practise. */
   | { kind: "step"; step: NextStep }
   | { kind: "part"; part: Part }
+  /** Find out why a phrase goes wrong however often it is sung; `from`: where it starts. */
+  | { kind: "cause"; from: number }
+  /** Melodies never heard before. */
+  | { kind: "test" }
   /** Is a part that went well before still there? */
   | { kind: "recall"; part: Part }
   | { kind: "whole"; first: boolean };
@@ -47,6 +52,18 @@ const INTERVALS = [1, 3, 7, 14, 30];
 const WHOLE_EVERY = 3;
 /** From here on, holding a note is what to work on, in cents. */
 const DRIFTING = 20;
+/** After as many days without success, singing it again is not what helps. */
+export const STUCK_DAYS = 3;
+const CAUSE_EVERY = 14;
+const TEST_EVERY = 7;
+/** Tests less far apart than this, in percent, may be so by chance: there are about fifty notes in one. */
+export const MEASURED = 15;
+
+/** The tests with new melodies, newest first. */
+export const testsOf = (runs: Run[]): { at: number; rate: number }[] =>
+  runs
+    .flatMap((r) => (r.kind === "test" && r.trial?.asked ? [{ at: Date.parse(r.at), rate: Math.round((r.trial.right / r.trial.asked) * 100) }] : []))
+    .sort((a, b) => b.at - a.at);
 
 const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
 /** Days between two midnights, one of which may be an hour off in summer. */
@@ -65,9 +82,14 @@ export function makeMenu(all: Run[], song: MenuSong | null, finished: string[] =
   const weak = sure.filter((p) => p.step !== undefined);
   const maybe = open.find((p) => p.step !== undefined);
   const done = (what: "warmup" | "moves", runs: Run[]) => finished.includes(what) || count(runs) >= DONE[what];
+  const [test] = testsOf(before);
+  const second: MenuItem =
+    before.length && (!test || daysBetween(midnight(test.at), today) >= TEST_EVERY)
+      ? { kind: "test", title: "初めての旋律を歌う", why: "週に1回のテスト。覚えた曲ではなく、歌の力そのものを測る", minutes: 3, done: finished.includes("test") }
+      : { ...moves(turn(weak, before), maybe), done: done("moves", sungToday.filter((r) => r.kind === "moves")) };
   return [
     { ...warmUp(before, weak[0]?.step, today), done: done("warmup", sungToday.filter((r) => r.source === "drill" && !r.kind)) },
-    { ...moves(turn(weak, before), maybe), done: done("moves", sungToday.filter((r) => r.kind === "moves")) },
+    second,
     ...(song ? ofSong(song, before, sungToday, today, finished) : []),
   ];
 }
@@ -160,6 +182,8 @@ function share(notes: SongNote[], runs: Run[]): number | null {
 export interface History {
   ok: number;
   due: number | null;
+  /** On how many days it was sung since it last went well. */
+  tries: number;
   /** The day it last went well. */
   since: number;
 }
@@ -171,6 +195,7 @@ export function historyOf(notes: SongNote[], runs: Run[], backing: boolean): His
   let level = 0;
   let due = 0;
   let since = 0;
+  let tries = 0;
   let last: number | null = null;
   for (const [day, rs] of byDay(runs.filter((r) => r.kind !== "plan" && !r.aside))) {
     const ok = share(notes, rs);
@@ -178,9 +203,11 @@ export function historyOf(notes: SongNote[], runs: Run[], backing: boolean): His
     last = ok;
     if (ok < GOOD) {
       level = 0;
+      tries++;
       continue;
     }
     since = day;
+    tries = 0;
     if (level) {
       // Sung again too early, or along with the song, it proves nothing.
       const own = share(notes, backing ? rs.filter((r) => r.help === "none") : rs);
@@ -189,12 +216,20 @@ export function historyOf(notes: SongNote[], runs: Run[], backing: boolean): His
     level = Math.min(level + 1, INTERVALS.length);
     due = new Date(day).setDate(new Date(day).getDate() + INTERVALS[level - 1]);
   }
-  return last === null ? null : { ok: last, due: level ? due : null, since };
+  return last === null ? null : { ok: last, due: level ? due : null, tries, since };
+}
+
+/** Where the worst phrase of a part starts; null if the part was looked into lately, or has none that can be. */
+function phraseToAsk(song: MenuSong, part: Part, past: Run[], before: Run[], start: number): number | null {
+  const inside = (t: number | undefined) => t !== undefined && t >= part.start - 0.1 && t < part.end;
+  const lately = before.some((r) => r.kind === "cause" && r.songKey === song.key && inside(r.trial?.from) && daysBetween(midnight(Date.parse(r.at)), start) < CAUSE_EVERY);
+  const worst = worstOf(phrasesOf(song.notes, past).filter((p) => inside(p.phrase.start)));
+  return lately || !worst ? null : worst.phrase.start;
 }
 
 function ofSong(song: MenuSong, before: Run[], today: Run[], start: number, finished: string[]): MenuItem[] {
   const { notes } = song;
-  const mine = (runs: Run[]) => runs.filter((r) => r.songKey === song.key);
+  const mine = (runs: Run[]) => runs.filter((r) => r.source === "song" && r.songKey === song.key);
   const [past, now] = [mine(before), mine(today)];
   const isPast = (x: { created: string }) => Date.parse(x.created) < start;
   const parts = song.judged
@@ -221,6 +256,7 @@ function ofSong(song: MenuSong, before: Run[], today: Run[], start: number, fini
   const take = takes.find(isPast);
   const unseen = take && !(Date.parse(song.seen[take.id] ?? "") < start) && (!plan || take.created > plan.created);
   const weak = parts.filter((p) => p.history.due === null).sort((a, b) => a.history.ok - b.history.ok)[0];
+  const stuck = weak && weak.history.tries >= STUCK_DAYS ? phraseToAsk(song, weak.part, past, before, start) : null;
   const items: MenuItem[] = [];
   if (plan && (!plan.finished || endedToday)) {
     const cleared = plan.focus.filter((id) => plan.progress[id]?.cleared).length;
@@ -230,7 +266,16 @@ function ofSong(song: MenuSong, before: Run[], today: Run[], start: number, fini
     const sung = planned.reduce((n, r) => n + r.marks.length + (r.unjudged ?? 0) / 3, 0);
     items.push({ kind: "step", step: { kind: "practise", plan, cleared }, title: `${song.title}の練習プラン`, why, minutes: 8, done: endedToday || sung >= DONE.plan });
   } else if (unseen) items.push(look(take));
-  else if (weak) {
+  else if (weak && stuck !== null) {
+    items.push({
+      kind: "cause",
+      from: stuck,
+      title: "外す原因を調べる",
+      why: `${song.title}の「${weak.part.name}」は、${weak.history.tries}日歌っても直っていない。歌い方を変えて比べる`,
+      minutes: 4,
+      done: finished.includes(`cause:${song.key}|${stuck}`),
+    });
+  } else if (weak) {
     items.push({
       kind: "part",
       part: weak.part,

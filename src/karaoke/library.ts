@@ -1,6 +1,7 @@
 import { clock } from "../controls";
 import { createStore, useStore } from "../store";
 import { parseBackup } from "../progress/backup";
+import { loadNotebook } from "../progress/notebook";
 import { askToPersist, loadRecords } from "../progress/records";
 import { AudioFiles, forgetUnsaved, isUnsaved, plainName, trackNames } from "./files";
 import { parsePlan } from "./plan";
@@ -144,11 +145,11 @@ export async function openBackup(file: File): Promise<string | null> {
   const b = parseBackup(await file.text());
   if (!b) return null;
   await keeping;
-  const [songs, plans, runs] = await addMissing(b.songs, b.plans, b.runs);
-  await loadRecords();
+  const [songs, plans, runs, lessons] = await addMissing(b.songs, b.plans, b.runs, b.lessons ?? []);
+  await Promise.all([loadRecords(), loadNotebook()]);
   storedChanged();
   await openLast();
-  return `戻しました（曲 ${songs}・練習プラン ${plans}・歌った記録 ${runs}）`;
+  return `戻しました（曲 ${songs}・練習プラン ${plans}・歌った記録 ${runs}・レッスン ${lessons}）`;
 }
 
 /** Takes over a song made on the 採譜 screen, with its audio; false if the song that is open is to stay. */

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Plan } from "../src/karaoke/plan";
 import type { Take } from "../src/karaoke/take";
 import type { Mark, Run } from "../src/progress/marks";
-import { historyOf, makeMenu, type MenuSong } from "../src/progress/menu";
+import { historyOf, makeMenu, testsOf, type MenuSong } from "../src/progress/menu";
 
 const today = new Date(2027, 0, 20, 12).getTime();
 const ago = (days: number, hour = 12) => new Date(2027, 0, 20 - days, hour).toISOString();
@@ -18,7 +18,9 @@ const song: MenuSong = {
 };
 const sung = (from: number, to: number, entry = 0) => notes.slice(from, to).map((n) => mark({ at: n.start, entry }));
 const pass = (days: number, from: number, to: number, entry = 0, more: Partial<Run> = {}) => run(days, sung(from, to, entry), { span: [from, to], ...more });
-const menu = (runs: Run[], s: MenuSong | null = song, finished: string[] = []) => makeMenu(runs, s, finished, today);
+const tested = (days: number, right = 30) => run(days, [], { source: "drill", songKey: undefined, kind: "test", trial: { of: "test", asked: 48, right } });
+/** With the week's test just done, unless the runs say otherwise. */
+const menu = (runs: Run[], s: MenuSong | null = song, finished: string[] = []) => makeMenu([tested(1), ...runs], s, finished, today);
 const kinds = (runs: Run[], s: MenuSong | null = song) => menu(runs, s).map((i) => i.kind);
 const item = (runs: Run[], kind: string, s: MenuSong | null = song) => menu(runs, s).find((i) => i.kind === kind);
 /** Two notes at a time, of several moves, with how many of 10 were missed of each. */
@@ -129,6 +131,37 @@ describe("today's menu", () => {
     const blind = (to: number) => run(0, [], { unjudged: to, span: [0, to] });
     expect(item([...runs, blind(20)], "whole", s)).toMatchObject({ done: true });
     expect(item([...runs, blind(10), blind(10), blind(10)], "whole", s)).toMatchObject({ done: false });
+  });
+});
+
+describe("tests and causes in the menu", () => {
+  it("asks for a test once a week, but not on the first day", () => {
+    const second = (runs: Run[], finished: string[] = []) => makeMenu(runs, null, finished, today)[1];
+    expect(second([]).kind).toBe("moves");
+    expect(second([pass(0, 0, 20)]).kind).toBe("moves");
+    expect(second([pass(2, 0, 20)])).toMatchObject({ kind: "test", done: false });
+    expect(second([tested(6)]).kind).toBe("moves");
+    expect(second([tested(7)]).kind).toBe("test");
+    // It stays there on the day it is done.
+    expect(second([tested(7), tested(0)], ["test"])).toMatchObject({ kind: "test", done: true });
+    expect(testsOf([tested(7, 24), tested(0, 36)]).map((t) => t.rate)).toEqual([75, 50]);
+  });
+
+  it("looks for the cause where singing it again did not help", () => {
+    const bad = [1, 2, 3].map((d) => pass(d, 10, 20, 90));
+    expect(item(bad.slice(1), "part")).toMatchObject({ part: { name: "B" } });
+    const parted = { ...song, notes: notes.map((n) => (n.start === 9 ? { ...n, end: 9.3 } : n)) };
+    expect(item(bad, "cause", parted)).toMatchObject({ from: 10, done: false });
+    const looked = run(2, [], { source: "drill", kind: "cause", trial: { of: "base", from: 10, asked: 10, right: 2 } });
+    expect(item([...bad, looked], "part", parted)).toMatchObject({ part: { name: "B" } });
+  });
+
+  it("finds it for a phrase that starts with the song", () => {
+    const bad = [1, 2, 3].map((d) => pass(d, 0, 10, 90));
+    expect(item(bad, "cause")).toMatchObject({ from: 0, done: false });
+    // Another phrase looked into is not this one.
+    expect(menu(bad, song, ["cause:s|7"]).some((i) => i.done)).toBe(false);
+    expect(menu(bad, song, ["cause:s|0"]).find((i) => i.kind === "cause")?.done).toBe(true);
   });
 });
 

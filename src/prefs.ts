@@ -127,7 +127,7 @@ export function setPrefs(patch: Partial<Prefs>) {
 }
 
 /** Notes that a part of the day's menu was gone through to its end. */
-export function finishedToday(what: "warmup" | "moves" | `plan:${string}`) {
+export function finishedToday(what: "warmup" | "moves" | `cause:${string}` | "test" | `plan:${string}`) {
   const day = new Date().toDateString();
   const { finished } = store.get();
   setPrefs({ finished: { day, what: [...new Set([...(finished.day === day ? finished.what : []), what])] } });

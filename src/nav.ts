@@ -6,13 +6,18 @@ import type { SingStart } from "./karaoke/Sing";
 import type { Take } from "./karaoke/take";
 import { createStore, useStore } from "./store";
 import type { Settings } from "./trainer";
+import type { CauseStart, TestStart } from "./trials/Trials";
 
 /**
  * The screen that is shown. Those that play sound get what the tap before them has opened: iOS lets audio
  * start only from a tap, and by the time a new screen is there, the tap is over.
  */
 export type View =
-  | { id: "home" | "songs" | "growth" | "settings" | "setup" | "handsfreeSetup" | "karaokeSetup" | "transcribe" }
+  | { id: "home" | "songs" | "settings" | "setup" | "handsfreeSetup" | "karaokeSetup" | "transcribe" }
+  | { id: "growth"; of?: "lessons" }
+  | { id: "cause"; from?: number }
+  | { id: "causeTrials"; start: CauseStart }
+  | { id: "test"; start: TestStart }
   | { id: "practice"; audio: Audio; settings: Settings }
   | { id: "handsfree"; start: HandsFreeStart }
   | { id: "tuner"; audio: Audio }

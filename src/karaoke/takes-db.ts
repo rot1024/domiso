@@ -1,4 +1,5 @@
 import type { Run } from "../progress/marks";
+import type { LessonNote } from "../progress/notebook";
 import type { Plan } from "./plan";
 import type { Song } from "./song";
 import { songKey, type Take } from "./take";
@@ -10,12 +11,13 @@ const PLANS = "plans";
 const SONGS = "songs";
 const AUDIO = "audio";
 const RUNS = "runs";
+const LESSONS = "lessons";
 
 let opened: Promise<IDBDatabase> | null = null;
 
 function open(): Promise<IDBDatabase> {
   opened ??= new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(DB, 4);
+    const req = indexedDB.open(DB, 5);
     req.onupgradeneeded = () => {
       const db = req.result;
       const add = (name: string, keyPath: string, index?: string) => {
@@ -28,6 +30,7 @@ function open(): Promise<IDBDatabase> {
       add(SONGS, "key");
       add(AUDIO, "id", "songKey");
       add(RUNS, "id", "at");
+      add(LESSONS, "id");
     };
     req.onsuccess = () => {
       // Lets a newer version of the app in another tab go on.
@@ -125,11 +128,11 @@ export async function deleteSong(key: string) {
 }
 
 /** Stores what is not here yet, all of it or nothing. Returns how many of each were new. */
-export async function addMissing(songs: StoredSong[], plans: Plan[], runs: Run[]): Promise<number[]> {
+export async function addMissing(songs: StoredSong[], plans: Plan[], runs: Run[], lessons: LessonNote[]): Promise<number[]> {
   const db = await open();
   return new Promise((resolve, reject) => {
-    const tx = db.transaction([SONGS, PLANS, RUNS], "readwrite");
-    const added = [0, 0, 0];
+    const tx = db.transaction([SONGS, PLANS, RUNS, LESSONS], "readwrite");
+    const added = [0, 0, 0, 0];
     const add = (i: number, name: string, key: string, value: unknown) => {
       const store = tx.objectStore(name);
       store.getKey(key).onsuccess = (e) => {
@@ -141,6 +144,7 @@ export async function addMissing(songs: StoredSong[], plans: Plan[], runs: Run[]
     for (const s of songs) add(0, SONGS, s.key, s);
     for (const p of plans) add(1, PLANS, p.id, { ...p, songKey: songKey(p.song) });
     for (const r of runs) add(2, RUNS, r.id, r);
+    for (const l of lessons) add(3, LESSONS, l.id, l);
     tx.oncomplete = () => resolve(added);
     tx.onabort = tx.onerror = () => reject(tx.error);
   });
@@ -148,3 +152,7 @@ export async function addMissing(songs: StoredSong[], plans: Plan[], runs: Run[]
 
 export const saveRun = (r: Run) => run(RUNS, "readwrite", (s) => s.put(r)).then(() => {});
 export const allRuns = (since = "") => run<Run[]>(RUNS, "readonly", (s) => s.index("at").getAll(IDBKeyRange.lowerBound(since)));
+
+export const saveLesson = (l: LessonNote) => run(LESSONS, "readwrite", (s) => s.put(l)).then(() => {});
+export const deleteLesson = (id: string) => run(LESSONS, "readwrite", (s) => s.delete(id)).then(() => {});
+export const allLessons = () => run<LessonNote[]>(LESSONS, "readonly", (s) => s.getAll());

@@ -1,20 +1,23 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { audioError } from "./audio";
 import { go } from "./nav";
+import { Notebook } from "./Notebook";
 import { partsDone } from "./karaoke/SongShape";
 import { usePrefs } from "./prefs";
 import { abilities, attention, noteStates, weakPatterns, type Ability } from "./progress/abilities";
 import { measurable, type Run } from "./progress/marks";
-import { TENDS } from "./progress/menu";
+import { TENDS, testsOf } from "./progress/menu";
 import { useRecords } from "./progress/records";
 import { useSongs } from "./Songs";
+import { change, startTest } from "./trials/Trials";
 
 /** A backup older than this is worth a reminder. */
 const BACKUP_DAYS = 14;
 
 /** What the singer can do, apart from how far each song has come. */
-export function Growth() {
+export function Growth({ of: first }: { of?: "lessons" }) {
   const { runs, error } = useRecords();
-  const [of, setOf] = useState<"voice" | "songs">("voice");
+  const [of, setOf] = useState<"voice" | "songs" | "lessons">(first ?? "voice");
   return (
     <main id="growth" className="screen tabbed">
       <header className="page-head">
@@ -27,11 +30,14 @@ export function Growth() {
         <button aria-pressed={of === "songs"} className={of === "songs" ? "selected" : ""} onClick={() => setOf("songs")}>
           曲の仕上がり
         </button>
+        <button aria-pressed={of === "lessons"} className={of === "lessons" ? "selected" : ""} onClick={() => setOf("lessons")}>
+          レッスン
+        </button>
       </div>
       <p className="error" role="alert">
         {error}
       </p>
-      {runs && (of === "voice" ? <Voice runs={runs} /> : <Songs runs={runs} />)}
+      {runs && (of === "voice" ? <Voice runs={runs} /> : of === "songs" ? <Songs runs={runs} /> : <Notebook runs={runs} />)}
       {!!runs?.length && <BackupHint />}
     </main>
   );
@@ -84,6 +90,7 @@ function Voice({ runs }: { runs: Run[] }) {
           {weak.length ? "一発で入れた割合です。新しいほうから100回までで出します。回数が少ないうちは、割合を出しません。" : "ほかより外しやすいと言える形は、まだ見つかっていません。"}
         </p>
       </section>
+      <Tests runs={runs} />
       {both && (
         <section className="card">
           <h2>ながらと集中の差</h2>
@@ -101,6 +108,47 @@ function Voice({ runs }: { runs: Run[] }) {
         </section>
       )}
     </div>
+  );
+}
+
+const SHOWN_TESTS = 6;
+
+function Tests({ runs }: { runs: Run[] }) {
+  const [loading, setLoading] = useState<string | null>(null);
+  const [error, setError] = useState("");
+  const tests = testsOf(runs);
+  // The tabs of this screen may be changed while the piano loads.
+  const there = useRef(true);
+  useEffect(() => {
+    there.current = true;
+    return () => void (there.current = false);
+  }, []);
+  const start = () => {
+    setError("");
+    setLoading("準備中…");
+    startTest(setLoading, () => there.current).catch((e) => {
+      setError(audioError(e));
+      setLoading(null);
+    });
+  };
+  return (
+    <section className="card">
+      <h2>初めての旋律</h2>
+      {tests.slice(0, SHOWN_TESTS).map((t, i) => (
+        <div key={t.at} className="figure">
+          <span>{new Date(t.at).toLocaleDateString("ja", { month: "long", day: "numeric" })}</span>
+          <b>{t.rate}%</b>
+          <small>{i === 0 && tests[1] ? change(t.rate, tests[1].rate) : ""}</small>
+        </div>
+      ))}
+      <p className="hint">毎回新しく作る旋律を、1回聴いて歌います。同じ曲をくり返して覚えたのか、歌の力がついたのかを見分けられます。週に1回、メニューに入ります。</p>
+      <button className="secondary" disabled={loading !== null} onClick={start}>
+        {loading ?? "テストを受ける（3分）"}
+      </button>
+      <p className="error" role="alert">
+        {error}
+      </p>
+    </section>
   );
 }
 

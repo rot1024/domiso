@@ -47,7 +47,7 @@ export function KaraokeSetup({ hidden }: { hidden: boolean }) {
   return (
     <main id="karaokeSetup" className="screen tabbed" hidden={hidden}>
       <Back to="songs">曲</Back>
-      <h1>{song?.title ?? "曲"}</h1>
+      {song && <h1>{song.title}</h1>}
       <p className="error" role="alert">
         {error}
       </p>
@@ -64,6 +64,11 @@ export function KaraokeSetup({ hidden }: { hidden: boolean }) {
       {song && (
         <button className="secondary" onClick={() => sing(null)}>
           通しで歌う
+        </button>
+      )}
+      {song && (
+        <button className="secondary" onClick={() => go({ id: "cause" })}>
+          外す原因を調べる
         </button>
       )}
       {song && (

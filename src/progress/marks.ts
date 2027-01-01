@@ -1,6 +1,7 @@
 import { median } from "../pitch";
 import type { KaraokePlayer } from "../karaoke/player";
 import type { SongNote } from "../karaoke/song";
+import type { Trial } from "../trials/cause";
 
 /**
  * How one note was sung. Times are in real ms and pitches in cents from the right one, whatever the octave: being an
@@ -46,8 +47,11 @@ export interface Run {
   marks: Mark[];
   /** Sung without looking, next to other work: kept apart from what is sung with full attention. */
   aside?: boolean;
-  /** What it was sung for, if not the chord drill or the song itself: two notes at a time, a practice plan, or a part of the song. */
-  kind?: "moves" | "plan" | "part";
+  /** What it was sung for, if not the chord drill or the song itself: two notes at a time, a practice plan, a part of the song, finding
+   * out why a phrase goes wrong, or a test with melodies never heard before. */
+  kind?: "moves" | "plan" | "part" | "cause" | "test";
+  /** What a trial came to, for the last two. */
+  trial?: Trial;
   /** The practice plan it was sung for. */
   planId?: string;
   /** The stretch of the song that was sung, in song seconds. */
