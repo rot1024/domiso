@@ -1358,6 +1358,24 @@ html:has(#edit) {
   pointer-events: none;
 }
 
+/* A dark rim sets them off from the bars and names they may lie over. */
+.roll .expression .rim {
+  stroke: rgba(21, 23, 29, 0.85);
+  stroke-width: 5;
+}
+
+.roll .expression text {
+  font-size: 11px;
+  fill: #ff9ed2;
+  stroke: rgba(21, 23, 29, 0.85);
+  stroke-width: 3;
+  paint-order: stroke;
+}
+
+.expressions {
+  margin-top: 10px;
+}
+
 .expressions svg {
   width: 14px;
   height: 11px;

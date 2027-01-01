@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type MouseEvent, type PointerEvent } from "react";
 import { midiName } from "../theory";
-import { atEnd, SHAPES, type Expression } from "./expression";
+import { atEnd, LABELS, SHAPES, type Expression } from "./expression";
 import { addNote, moveEnd, moveNote, moveStart, setMidi, snap, type Sheet, type SheetNote } from "./sheet";
 import type { Song } from "./song";
 
@@ -230,13 +230,21 @@ export const Roll = memo(function Roll({ song, sheet, names, expressions, select
   );
 });
 
-/** How a note is sung, drawn under its bar where it is heard. */
+/** How a note is sung, over its name and where it is heard. */
 const Marks = memo(function Marks({ of, start, end, scale, row, y }: { of: Expression[]; start: number; end: number; scale: number; row: number; y: number }) {
-  return of.map((e) => (
-    <g key={e.kind} className="expression" transform={`translate(${atEnd(e.kind) ? Math.max(start, end - 11 / scale) * scale : (start + Math.max(0, e.from ?? 0)) * scale} ${y + row / 2 + 3})`}>
-      <path d={SHAPES[e.kind]} />
-    </g>
-  ));
+  return of.map((e, k) => {
+    const x = atEnd(e.kind) ? Math.max(start, end - 11 / scale) : start + Math.max(0, e.from ?? 0);
+    const top = Math.max(RULER + 3 + 13 * k, y - row / 2 - 26 - 13 * (of.length - 1 - k));
+    return (
+      <g key={e.kind} className="expression" transform={`translate(${x * scale} ${top})`}>
+        <path className="rim" d={SHAPES[e.kind]} />
+        <path d={SHAPES[e.kind]} />
+        <text x={14} y={9}>
+          {LABELS[e.kind]}
+        </text>
+      </g>
+    );
+  });
 });
 
 interface BarProps {

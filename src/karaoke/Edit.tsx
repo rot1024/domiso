@@ -437,16 +437,6 @@ export function Edit({ start }: { start: EditStart }) {
             {act("半音下げる", "↓", () => tune(-1))}
             {act("半音上げる", "↑", () => tune(1))}
           </div>
-          <div className="edit-actions">
-            {act("2つに分ける", "再生位置で。位置が音の外なら真ん中で（S）", split)}
-            {act("次の音とつなぐ", "M。同じ行の、続けて歌っている音だけ", merge, !sheets.canMerge(now, index))}
-            {act("消す", "Delete", remove)}
-            {act("再生位置に足す", "A。空いた所を横にドラッグしても足せます", add, !player)}
-            {act("かなを1つ後ろへ送る", "この音から、行の終わりまで", () => commit(sheets.lyricsLater(now, index)))}
-            {act("かなを1つ前へ送る", "この音から、行の終わりまで", () => commit(sheets.lyricsEarlier(now, index)))}
-            {!!note?.doubt?.length && act("この音は合っている", "「自信なし」の印を外す", () => commit(sheets.confirmNote(now, index)))}
-            {doubtful > 0 && act(`次の自信なしへ（残り${doubtful}）`, "N", nextDoubt)}
-          </div>
           <div className="expressions" role="group" aria-label="表現">
             <span className="muted">表現</span>
             {KINDS.map((kind) => {
@@ -462,6 +452,16 @@ export function Edit({ start }: { start: EditStart }) {
             })}
             {note?.expr && act("自動に戻す", "録音から見つけた表現に戻す", () => commit(sheets.findExpressions(now, index)))}
             {expressive > 0 && act(`次の表現へ（${expressive}音）`, "E", nextExpression)}
+          </div>
+          <div className="edit-actions">
+            {act("2つに分ける", "再生位置で。位置が音の外なら真ん中で（S）", split)}
+            {act("次の音とつなぐ", "M。同じ行の、続けて歌っている音だけ", merge, !sheets.canMerge(now, index))}
+            {act("消す", "Delete", remove)}
+            {act("再生位置に足す", "A。空いた所を横にドラッグしても足せます", add, !player)}
+            {act("かなを1つ後ろへ送る", "この音から、行の終わりまで", () => commit(sheets.lyricsLater(now, index)))}
+            {act("かなを1つ前へ送る", "この音から、行の終わりまで", () => commit(sheets.lyricsEarlier(now, index)))}
+            {!!note?.doubt?.length && act("この音は合っている", "「自信なし」の印を外す", () => commit(sheets.confirmNote(now, index)))}
+            {doubtful > 0 && act(`次の自信なしへ（残り${doubtful}）`, "N", nextDoubt)}
           </div>
           {line !== null && (
             <Field label="この行の歌詞">
