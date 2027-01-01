@@ -7,16 +7,23 @@ export interface Media {
   unlocked: Promise<unknown>;
 }
 
+/**
+ * A file name to compare others with. The same Japanese name comes in two spellings: macOS may give が as か and a
+ * mark of its own, where the analysis data has one letter.
+ */
+export const plainName = (name: string) => name.normalize("NFC");
+
 /** A song's audio files, by file name, for playback through audio elements. */
 export class AudioFiles {
   private files = new Map<string, Blob>();
   private urls = new Map<string, string>();
 
   has(name: string): boolean {
-    return this.files.has(name);
+    return this.files.has(plainName(name));
   }
 
-  add(name: string, data: Blob) {
+  add(fileName: string, data: Blob) {
+    const name = plainName(fileName);
     this.files.set(name, data);
     const old = this.urls.get(name);
     if (old) URL.revokeObjectURL(old);
@@ -27,8 +34,9 @@ export class AudioFiles {
    * A fresh audio element for one of the files (an element can feed Web Audio only once).
    * iOS lets media start only from a tap, so it is started muted right away, inside the tap, and stopped.
    */
-  media(name: string | undefined): Media | null {
-    const file = name && this.files.get(name);
+  media(fileName: string | undefined): Media | null {
+    const name = plainName(fileName ?? "");
+    const file = this.files.get(name);
     if (!file) return null;
     if (!this.urls.has(name)) this.urls.set(name, URL.createObjectURL(file));
     const el = new Audio(this.urls.get(name));

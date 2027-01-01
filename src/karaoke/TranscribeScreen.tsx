@@ -6,7 +6,7 @@ import { usePrefs } from "../prefs";
 import { createStore, useStore } from "../store";
 import { applyMix, checkingChannels, FIRST_MIX, MixChecks, openChecking, type Mix } from "./checking";
 import { openEditor } from "./Edit";
-import { AudioFiles, isUnsaved, markUnsaved, saveSong } from "./files";
+import { AudioFiles, isUnsaved, markUnsaved, plainName, saveSong } from "./files";
 import { Graph, LyricPanel } from "./Graph";
 import { openTranscribed } from "./library";
 import { lineGroups, type LineGroup } from "./lyric-panel";
@@ -95,7 +95,7 @@ export function Transcribe({ hidden }: { hidden: boolean }) {
     if (result?.edited && isUnsaved("transcribe") && !confirm("手で直した音符はまだ保存していません。採譜し直すと消えます。続けますか？")) return;
     void guarded(async (task) => {
       if (!voice) return;
-      if (inst && inst.name === voice.name) throw new Error("声と伴奏のファイル名が同じです。どちらかの名前を変えてください");
+      if (inst && plainName(inst.name) === plainName(voice.name)) throw new Error("声と伴奏のファイル名が同じです。どちらかの名前を変えてください");
       void openPlayback(); // inside the tap, so that the result can be played later
       const sung = await lyricsToPlace(lyrics, reading, paired.current, task);
       if (sung && sung.kana.join("\n") !== linesOf(reading).join("\n")) fill(sung);

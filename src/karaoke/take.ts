@@ -23,6 +23,7 @@ export interface Take {
 
 /** Identifies a song across sessions: the same analysis gives the same key, also after it was corrected by hand. */
 export function songKey(song: Song): string {
+  // The title as it is, though its letters may be written in two ways (see plainName): stored takes have it so.
   return song.key ?? `${song.title}|${song.duration.toFixed(1)}|${song.notes.length}`;
 }
 

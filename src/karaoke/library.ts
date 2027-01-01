@@ -1,6 +1,6 @@
 import { clock } from "../controls";
 import { createStore, useStore } from "../store";
-import { AudioFiles, forgetUnsaved, isUnsaved, trackNames } from "./files";
+import { AudioFiles, forgetUnsaved, isUnsaved, plainName, trackNames } from "./files";
 import { ANALYSIS_RATE, analyzeInWorker, decodeForAnalysis, type AnalysisJob } from "./load";
 import { parsePlan } from "./plan";
 import { parseSong, type Song } from "./song";
@@ -52,6 +52,15 @@ export function openTranscribed(song: Song, files: AudioFiles): boolean {
   return true;
 }
 
+/** The files that are tracks of the song, and the rest. */
+export function sortTracks<F extends { name: string }>(song: Song | null, files: F[]): { own: F[]; others: F[] } {
+  const names = new Set(song ? trackNames(song).map(plainName) : []);
+  const isOwn = (f: F) => names.has(plainName(f.name));
+  return { own: files.filter(isOwn), others: files.filter((f) => !isOwn(f)) };
+}
+
+const unused = (files: File[]) => (files.length ? `\n使わなかったファイル: ${files.map((f) => f.name).join("、")}` : "");
+
 const isSongFile = (f: File) => /\.json$/i.test(f.name);
 /** Read at once: a picked file may not be readable later. */
 const keep = async (f: File) => library.get().files.add(f.name, new Blob([await f.arrayBuffer()]));
@@ -84,7 +93,7 @@ export async function openFiles(files: File[]) {
       if (!t) continue;
       const song = open();
       if (!song || t.songKey !== songKey(song)) throw new Error(`テイク「${j.name}」の曲の解析データを先に開いてください`);
-      const audio = audios.find((f) => f.name === t.audioFile);
+      const audio = audios.find((f) => plainName(f.name) === plainName(t.audioFile));
       if (!audio) throw new Error(`テイクの音声「${t.audioFile}」も一緒に選んでください`);
       await saveTake({
         id: crypto.randomUUID(),
@@ -102,10 +111,12 @@ export async function openFiles(files: File[]) {
     if (!jsons.length) {
       const song = open();
       // Audio picked with a plan or take belongs to the song now loaded.
-      const known = song ? trackNames(song) : [];
-      for (const f of audios.filter((f) => known.includes(f.name))) await keep(f);
-      audios = audios.filter((f) => !known.includes(f.name));
-      if (song) status(describe(song));
+      const { own, others } = sortTracks(song, audios);
+      for (const f of own) await keep(f);
+      // Next to a plan, a take or tracks of the open song, the others are not meant to replace it.
+      const extra = own.length > 0 || files.some(isSongFile);
+      audios = extra ? [] : others;
+      if (song) status(describe(song) + (extra ? unused(others) : ""));
       if (!audios.length) {
         storedChanged();
         return;
@@ -118,11 +129,12 @@ export async function openFiles(files: File[]) {
       replace(made);
     }
     const song = open();
-    const known = song ? trackNames(song) : [];
-    if (song && audios.every((f) => known.includes(f.name))) {
-      for (const f of audios) await keep(f);
-      status(describe(song));
-    } else if (audios.length === 1 && !jsons.length) {
+    if (song && jsons.length) {
+      // Others may come along when a whole folder is picked, such as the guide melody.
+      const { own, others } = sortTracks(song, audios);
+      for (const f of own) await keep(f);
+      status(describe(song) + unused(others));
+    } else if (audios.length === 1) {
       if (!mayReplace()) return;
       await analyzeAudio(audios[0]);
     } else {
