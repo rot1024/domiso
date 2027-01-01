@@ -72,10 +72,14 @@ const ABILITIES: (Omit<Ability, "value" | "was"> & { of: (runs: Run[], marks: Ma
   { id: "same", label: "くり返したときの差", unit: "¢", up: false, of: variation },
 ];
 
+/** Next to other work, singing goes worse: mixed in, it would look like getting worse. */
+const focused = (runs: Run[]) => runs.filter((r) => !r.aside);
+
 const within = (runs: Run[], from: number, to: number) => runs.filter((r) => Date.parse(r.at) > from && Date.parse(r.at) <= to);
 
 /** What the singer can do, over all songs: in the last two weeks, and in the two before. */
-export function abilities(runs: Run[], now = Date.now()): Ability[] {
+export function abilities(all: Run[], now = Date.now()): Ability[] {
+  const runs = focused(all);
   const recent = within(runs, now - PERIOD_DAYS * DAY, now);
   const before = within(runs, now - 2 * PERIOD_DAYS * DAY, now - PERIOD_DAYS * DAY);
   return ABILITIES.map(({ of, ...a }) => {
@@ -102,12 +106,42 @@ const STEPS: [number, string][] = [
   [7, "5度"],
 ];
 
+/** e.g. "半音上がる" */
+export function moveName(step: number): string | null {
+  const size = STEPS.find(([n]) => n === Math.abs(step))?.[1] ?? (Math.abs(step) > 7 ? "5度より大きい" : null);
+  return size && `${size}${step > 0 ? "上がる" : "下がる"}`;
+}
+
+const COMPARED = [
+  { source: "song", help: "none" },
+  { source: "song", help: "along" },
+  { source: "drill", help: "cue" },
+] as const;
+
+export interface Attention {
+  /** What was sung, and with what help: the same in both ways. */
+  like: (typeof COMPARED)[number];
+  focused: number;
+  aside: number;
+}
+
+/** Percent hit at once with full attention and next to other work, for what was sung enough in both ways. */
+export function attention(runs: Run[], now = Date.now()): Attention | null {
+  const recent = within(runs, now - PERIOD_DAYS * DAY, now);
+  for (const like of COMPARED) {
+    const of = (aside: boolean) => firstHits(recent.filter((r) => r.source === like.source && r.help === like.help && !!r.aside === aside).flatMap((r) => r.marks));
+    const [focused, aside] = [of(false), of(true)];
+    if (focused !== null && aside !== null) return { like, focused: Math.round(focused), aside: Math.round(aside) };
+  }
+  return null;
+}
+
 function patternsOf(m: Mark): string[] {
   const names: string[] = [];
   if (m.rest && m.at !== undefined) names.push("休みのあとの1音目");
   if (m.step) {
-    const size = STEPS.find(([n]) => n === Math.abs(m.step!))?.[1] ?? (Math.abs(m.step) > 7 ? "5度より大きい" : null);
-    if (size) names.push(`${size}${m.step > 0 ? "上がる" : "下がる"}`);
+    const name = moveName(m.step);
+    if (name) names.push(name);
   }
   if (m.vowel) names.push(`「${m.vowel satisfies Vowel}」で歌う音`);
   return names;
@@ -136,7 +170,7 @@ const PLACES = 5;
  * Notes of songs are compared with those of songs, and of drills with those of drills, as drills are easier.
  */
 export function weakPatterns(runs: Run[], now = Date.now()): Pattern[] {
-  const recent = within(runs, now - 4 * PERIOD_DAYS * DAY, now);
+  const recent = within(focused(runs), now - 4 * PERIOD_DAYS * DAY, now);
   const groups = new Map<string, { n: number; hits: number; expected: number; places: Set<string> }>();
   for (const source of ["song", "drill"] as const) {
     const marks = recent.filter((r) => r.source === source).flatMap((r) => r.marks.map((m) => ({ m, place: `${r.songKey}|${m.at ?? m.midi}` }))).filter(({ m }) => m.entry !== null);

@@ -2,12 +2,13 @@ import { useState } from "react";
 import { audioError, openAudio } from "./audio";
 import { startDrill } from "./Drill";
 import { stepText } from "./karaoke/KaraokeSetup";
+import { planned, startHandsFree } from "./handsfree/HandsFree";
 import { useLibrary } from "./karaoke/library";
 import { nextStep, useStored } from "./karaoke/next-step";
 import { startSinging } from "./karaoke/Sing";
 import { songKey } from "./karaoke/take";
 import { go } from "./nav";
-import { usePrefs } from "./prefs";
+import { setPrefs, usePrefs } from "./prefs";
 import { firstHits, PERIOD_DAYS } from "./progress/abilities";
 import type { Run } from "./progress/marks";
 import { useRecords } from "./progress/records";
@@ -43,7 +44,8 @@ export function Today() {
 
   const runs = records.runs ?? [];
   const today = dayOf(new Date());
-  const ofToday = runs.filter((r) => dayOf(new Date(r.at)) === today);
+  // The menu asks for full attention.
+  const ofToday = runs.filter((r) => !r.aside && dayOf(new Date(r.at)) === today);
   const step = song && kept ? stepText(nextStep(kept), () => void guarded(() => startSinging(null))) : null;
   const items = [
     {
@@ -57,6 +59,7 @@ export function Today() {
       ? [{ title: song.title, text: step.title, button: step.button, done: sung(ofToday, "song") >= DONE.song, act: step.act }]
       : []),
   ];
+  const resting = prefs.restedOn === new Date().toDateString();
   const next = items.find((i) => !i.done);
   return (
     <main id="home" className="screen tabbed">
@@ -97,12 +100,32 @@ export function Today() {
             </button>
           )}
         </section>
-        {next ? (
+        {resting ? (
+          <section className="card">
+            <h2>今日は声を休める日です</h2>
+            <p>出しにくいまま歌うと、くせが付きます。続きは明日にしましょう。</p>
+            <button className="secondary" onClick={() => setPrefs({ restedOn: "" })}>
+              声が戻ったので歌う
+            </button>
+          </section>
+        ) : next ? (
           <button className="primary" disabled={loading !== null} onClick={next.act}>
             {loading ?? next.button}
           </button>
         ) : (
           <p className="all-done">今日の分は終わりです。続けて歌っても構いません。</p>
+        )}
+        {!resting && (
+          <section className="card">
+            <h2>ながら練習</h2>
+            <p>作業をしながら、画面を見ずに音だけで進みます。</p>
+            <button className="secondary" disabled={loading !== null} onClick={() => void guarded(() => startHandsFree(setLoading))}>
+              ながらで始める（{planned(prefs, song)}）
+            </button>
+            <button className="link" onClick={() => go({ id: "handsfreeSetup" })}>
+              歌うものと長さを選ぶ
+            </button>
+          </section>
         )}
         <button className="link" onClick={() => go({ id: "setup" })}>
           ドミソ練習を自分で選ぶ
@@ -151,17 +174,20 @@ function Recent({ runs }: { runs: Run[] }) {
     <section className="card recent">
       <h2>最近の記録</h2>
       {[...days].slice(0, SHOWN_DAYS).map(([day, rs]) => {
-        const [song, drill] = [sung(rs, "song"), sung(rs, "drill")];
-        const rate = firstHits(marksOf(rs, "song")) ?? firstHits(marksOf(rs, "drill"));
+        // Next to other work it goes worse: that share is for 伸び to compare.
+        const focused = rs.filter((r) => !r.aside);
+        const aside = rs.filter((r) => r.aside);
+        const [song, drill, other] = [sung(focused, "song"), sung(focused, "drill"), sung(aside, "song") + sung(aside, "drill")];
+        const rate = firstHits(marksOf(focused, "song")) ?? firstHits(marksOf(focused, "drill"));
         return (
           <div key={day} className="figure">
             <span>{new Date(rs[0].at).toLocaleDateString("ja", { month: "long", day: "numeric", weekday: "short" })}</span>
             <b className={rate === null ? "open" : ""}>{rate === null ? "" : `${Math.round(rate)}%`}</b>
-            <small>{[song && `曲 ${song}音`, drill && `ドミソ練習 ${drill}音`].filter(Boolean).join("・")}</small>
+            <small>{[song && `曲 ${song}音`, drill && `ドミソ練習 ${drill}音`, other && `ながら ${other}音`].filter(Boolean).join("・")}</small>
           </div>
         );
       })}
-      <p className="hint">{days.size ? "数字は、曲の音に一発で入れた割合です。曲の音が足りない日は、ドミソ練習の音で出します。" : "歌うと、その日の記録がここに並びます。"}</p>
+      <p className="hint">{days.size ? "数字は、集中して歌ったときに一発で入れた割合です。曲の音で出し、足りない日はドミソ練習の音で出します。" : "歌うと、その日の記録がここに並びます。"}</p>
     </section>
   );
 }

@@ -1,4 +1,5 @@
 import { PitchDetector } from "pitchy";
+import { every } from "./ticking";
 
 export interface PitchSample {
   /** AudioContext time of the sample. */
@@ -66,8 +67,9 @@ export class PitchTracker {
   private analyser: AnalyserNode;
   private detector: PitchDetector<Float32Array>;
   private buf: Float32Array<ArrayBuffer>;
-  private timer: number | undefined;
+  private stopTimer: (() => void) | null = null;
   private recent: number[] = [];
+  private lastAt = -Infinity;
   minClarity = 0.85;
   minRms = 0.008;
   onSample: (s: PitchSample) => void = () => {};
@@ -94,14 +96,14 @@ export class PitchTracker {
   }
 
   start() {
-    if (this.timer !== undefined) return;
-    // setInterval rather than requestAnimationFrame so detection keeps its rate regardless of rendering.
-    this.timer = window.setInterval(() => this.tick(), 25);
+    if (this.stopTimer) return;
+    // Not requestAnimationFrame, so that detection keeps its rate regardless of rendering.
+    this.stopTimer = every(25, () => this.tick());
   }
 
   stop() {
-    window.clearInterval(this.timer);
-    this.timer = undefined;
+    this.stopTimer?.();
+    this.stopTimer = null;
   }
 
   close() {
@@ -110,6 +112,10 @@ export class PitchTracker {
   }
 
   private tick() {
+    // After the page was busy, missed ticks come all at once: they would count the same sound again and again.
+    const now = performance.now();
+    if (now - this.lastAt < 5) return;
+    this.lastAt = now;
     this.analyser.getFloatTimeDomainData(this.buf);
     const r = analyzeFrame(this.detector, this.buf, this.ctx.sampleRate, this.minClarity, this.minRms);
     let freq = r.freq;

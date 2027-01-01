@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { go } from "./nav";
 import { partsDone } from "./karaoke/SongShape";
 import { usePrefs } from "./prefs";
-import { abilities, noteStates, weakPatterns, type Ability } from "./progress/abilities";
+import { abilities, attention, noteStates, weakPatterns, type Ability } from "./progress/abilities";
 import { measurable, type Run } from "./progress/marks";
 import { useRecords } from "./progress/records";
 import { useSongs } from "./Songs";
@@ -53,6 +53,7 @@ function Change({ value, was, unit, up }: Ability) {
 function Voice({ runs }: { runs: Run[] }) {
   const figures = useMemo(() => abilities(runs), [runs]);
   const weak = useMemo(() => weakPatterns(runs), [runs]);
+  const both = useMemo(() => attention(runs), [runs]);
   return (
     <div className="columns">
       <section className="card">
@@ -64,7 +65,7 @@ function Voice({ runs }: { runs: Run[] }) {
             <Change {...a} />
           </div>
         ))}
-        <p className="hint">曲で歌った音から測ります。足りないうちは、ドミソ練習の音から測ります。「調べ中」は、どちらもまだ足りません。</p>
+        <p className="hint">曲で歌った音から測ります。足りないうちは、ドミソ練習の音から測ります。「調べ中」は、どちらもまだ足りません。ながら練習の音は入れません。</p>
       </section>
       <section className="card">
         <h2>外しやすい形</h2>
@@ -79,6 +80,22 @@ function Voice({ runs }: { runs: Run[] }) {
           {weak.length ? "一発で入れた割合です。回数が少ないうちは、割合を出しません。" : "ほかより外しやすいと言える形は、まだ見つかっていません。"}
         </p>
       </section>
+      {both && (
+        <section className="card">
+          <h2>ながらと集中の差</h2>
+          <div className="figure">
+            <span>集中して歌う</span>
+            <b>{both.focused}%</b>
+            <small />
+          </div>
+          <div className="figure">
+            <span>ながらで歌う</span>
+            <b>{both.aside}%</b>
+            <small />
+          </div>
+          <p className="hint">{both.like.source === "drill" ? "ピアノの音を聴いてから歌って" : both.like.help === "none" ? "曲を、お手本なしで歌って" : "曲を、お手本と一緒に歌って"}、一発で入れた割合です。この2週間の記録で比べます。</p>
+        </section>
+      )}
     </div>
   );
 }

@@ -44,6 +44,8 @@ export interface Run {
   /** The correction for the delay of the device that was set, in ms: changing it moves all times. */
   latencyMs?: number;
   marks: Mark[];
+  /** Sung without looking, next to other work: kept apart from what is sung with full attention. */
+  aside?: boolean;
   /** Notes that went by while the microphone may have heard the speakers, and so could not be judged. */
   unjudged?: number;
 }

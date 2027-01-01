@@ -5,6 +5,7 @@ import { midiToFreq } from "./theory";
 export class Sound {
   private piano: ReturnType<typeof SplendidGrandPiano> | null = null;
   private out: GainNode;
+  private tones = new Set<GainNode>();
   speech = true;
 
   constructor(readonly ctx: AudioContext) {
@@ -30,7 +31,9 @@ export class Sound {
 
   playNote(midi: number, at = this.ctx.currentTime, duration = 1.2, velocity = 80) {
     if (this.piano) {
-      this.piano.start({ note: midi, time: at, duration, velocity });
+      // A sung pitch lies between the keys.
+      const note = Math.round(midi);
+      this.piano.start({ note, detune: (midi - note) * 100, time: at, duration, velocity });
     } else {
       this.tone(midiToFreq(midi), at, duration, 0.25, "triangle");
     }
@@ -42,6 +45,8 @@ export class Sound {
 
   stopAll() {
     this.piano?.stop();
+    for (const g of this.tones) g.disconnect();
+    this.tones.clear();
   }
 
   /** Short cue that tells the singer to start. */
@@ -52,6 +57,30 @@ export class Sound {
   pass(at = this.ctx.currentTime) {
     this.tone(1318.5, at, 0.12, 0.15, "sine");
     this.tone(1760, at + 0.1, 0.25, 0.15, "sine");
+  }
+
+  /** Better than it had to be. */
+  great(at = this.ctx.currentTime) {
+    [1318.5, 1760, 2637].forEach((f, i) => this.tone(f, at + i * 0.1, i === 2 ? 0.4 : 0.12, 0.14, "sine"));
+  }
+
+  /** Goes up: that is where the voice has to go. */
+  tooLow(at = this.ctx.currentTime) {
+    this.tone(330, at, 0.35, 0.16, "triangle", 523);
+  }
+
+  tooHigh(at = this.ctx.currentTime) {
+    this.tone(523, at, 0.35, 0.16, "triangle", 330);
+  }
+
+  /** Once more, without a direction. */
+  again(at = this.ctx.currentTime) {
+    for (const t of [0, 0.14]) this.tone(660, at + t, 0.08, 0.12, "triangle");
+  }
+
+  /** Something is over. */
+  chime(at = this.ctx.currentTime) {
+    [1046.5, 784, 1046.5].forEach((f, i) => this.tone(f, at + i * 0.22, 0.5, 0.12, "sine"));
   }
 
   /** Quiet, high and short so it doesn't disturb singing (and is above the pitch detector's range). */
@@ -70,16 +99,19 @@ export class Sound {
     return at + 1.4;
   }
 
-  tone(freq: number, at: number, duration: number, gain: number, type: OscillatorType) {
+  tone(freq: number, at: number, duration: number, gain: number, type: OscillatorType, to = freq) {
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = type;
-    osc.frequency.value = freq;
+    osc.frequency.setValueAtTime(freq, at);
+    osc.frequency.linearRampToValueAtTime(to, at + duration);
     g.gain.setValueAtTime(0, at);
     g.gain.linearRampToValueAtTime(gain, at + 0.01);
     g.gain.setValueAtTime(gain, at + Math.max(0.01, duration - 0.05));
     g.gain.linearRampToValueAtTime(0, at + duration);
     osc.connect(g).connect(this.out);
+    this.tones.add(g);
+    osc.onended = () => this.tones.delete(g);
     osc.start(at);
     osc.stop(at + duration + 0.02);
   }

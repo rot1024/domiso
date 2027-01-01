@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from "react";
 import { Practice, Setup } from "./Drill";
 import { Growth } from "./Growth";
+import { HandsFree, HandsFreeSetup } from "./handsfree/HandsFree";
 import { Edit } from "./karaoke/Edit";
 import { KaraokeSetup } from "./karaoke/KaraokeSetup";
 import { Lesson } from "./karaoke/Lesson";
@@ -41,6 +42,8 @@ export function App() {
       {view.id === "growth" && <Growth />}
       {view.id === "settings" && <Settings />}
       {view.id === "setup" && <Setup />}
+      {view.id === "handsfreeSetup" && <HandsFreeSetup />}
+      {view.id === "handsfree" && <HandsFree start={view.start} />}
       {view.id === "practice" && <Practice audio={view.audio} settings={view.settings} />}
       {view.id === "tuner" && <TunerScreen audio={view.audio} />}
       {/* These two stay, hidden, as they hold what was filled in and go on working. */}
@@ -67,6 +70,7 @@ const TAB_OF: Partial<Record<View["id"], Tab>> = {
   home: "home",
   settings: "home",
   setup: "home",
+  handsfreeSetup: "home",
   songs: "songs",
   karaokeSetup: "songs",
   transcribe: "songs",

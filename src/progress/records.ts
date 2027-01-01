@@ -14,6 +14,7 @@ interface Records {
 }
 const records = createStore<Records>({ runs: null, error: "" });
 export const useRecords = () => useStore(records);
+export const getRuns = () => records.get().runs ?? [];
 
 /** Reads the runs; those of this visit that were not stored yet stay. */
 export async function loadRecords() {
@@ -52,10 +53,10 @@ export function recordRun(run: Run) {
 }
 
 /** Collects the notes of a drill, one run for each amount of help. */
-export function drillLog(): (mark: Mark, help: Help) => void {
+export function drillLog(aside = false): (mark: Mark, help: Help) => void {
   const open = new Map<Help, Run>();
   return (mark, help) => {
-    const run: Run = open.get(help) ?? { id: crypto.randomUUID(), at: new Date().toISOString(), source: "drill", speed: 1, help, marks: [] };
+    const run: Run = open.get(help) ?? { id: crypto.randomUUID(), at: new Date().toISOString(), source: "drill", speed: 1, help, marks: [], ...(aside ? { aside } : {}) };
     const longer = { ...run, marks: [...run.marks, mark] };
     open.set(help, longer);
     recordRun(longer); // every time, as the page may be closed at any moment

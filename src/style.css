@@ -17,7 +17,7 @@
 }
 
 /* Singing and correcting notes: dark, as the phone lies there lit all the time. */
-html:has(#practice, #tuner, #karaoke, #replay, #lesson, #edit) {
+html:has(#practice, #tuner, #karaoke, #replay, #lesson, #edit, #handsfree) {
   --bg: #14161c;
   --panel: #1f222b;
   --border: #323643;
@@ -1708,5 +1708,116 @@ html:has(#edit) {
   .part {
     grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
     gap: 20px;
+  }
+}
+
+/* Practice next to other work: to be read from afar, if at all. */
+#handsfree {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+}
+
+#handsfree .now {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+#handsfree .now h1 {
+  margin: 0;
+  font-size: clamp(44px, 14vw, 72px);
+}
+
+#handsfree .now p {
+  min-height: 1.6em;
+  margin: 8px 0 0;
+  color: var(--muted);
+}
+
+#handsfree .now:is(.ok, .done) h1 {
+  color: var(--good);
+}
+
+#handsfree .now.low h1 {
+  color: #8db4ff;
+}
+
+#handsfree .now.high h1 {
+  color: #ffb37a;
+}
+
+.todo > .primary {
+  margin-bottom: 14px;
+}
+
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+#handsfree .tally {
+  min-height: 1.6em;
+  margin: 0 0 12px;
+  text-align: center;
+  color: var(--muted);
+}
+
+.kinds {
+  display: grid;
+  gap: 8px;
+}
+
+.kinds button,
+.cues button {
+  display: grid;
+  gap: 2px;
+  text-align: left;
+}
+
+.kinds button {
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+}
+
+.kinds button:disabled {
+  opacity: 0.5;
+}
+
+.kinds em {
+  font-style: normal;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.kinds small {
+  grid-column: 1 / -1;
+}
+
+.kinds small,
+.cues small {
+  color: var(--muted);
+}
+
+.cues {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 8px;
+}
+
+#handsfreeSetup .hint {
+  white-space: pre-line;
+}
+
+@media (min-width: 900px) {
+  #handsfreeSetup.tabbed {
+    max-width: 680px;
   }
 }

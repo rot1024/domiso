@@ -48,6 +48,11 @@ export interface Prefs {
   ready: boolean;
   /** When the last backup was saved (ISO time). */
   lastBackup: string;
+  /** Practice next to other work: what is sung, and for how many minutes (0: until stopped). */
+  asideKind: "one" | "two" | "phrase" | "whole";
+  asideMinutes: number;
+  /** The day singing was ended to spare the voice. */
+  restedOn: string;
   /** Karaoke: draw the reference singer's raw pitch line. */
   showContour: boolean;
 }
@@ -88,6 +93,9 @@ const store = createStore<Prefs>({
   ready: false,
   lastBackup: "",
   showContour: true,
+  asideKind: "one",
+  asideMinutes: 10,
+  restedOn: "",
   ...loadPrefs(),
 });
 

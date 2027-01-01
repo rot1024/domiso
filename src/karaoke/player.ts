@@ -3,6 +3,7 @@ import { centsOff, freqToMidi, midiToFreq } from "../theory";
 import { doOf, keyAt, notesDo, solfa, songKeys, syllable, type Syllable } from "./key";
 import { MELODY_ATTACK, MELODY_PARTIALS, melodyRelease } from "./melody";
 import { noteAt, type Song, type SongNote } from "./song";
+import { every } from "../ticking";
 import { renderSyllable, syllableLead } from "./voice";
 
 /** What plays while you sing; any combination. */
@@ -154,7 +155,7 @@ export class KaraokePlayer {
   private solfaOut: GainNode | null = null;
   private solfaOn: boolean;
   private solfaUntil = 0;
-  private timer: number | undefined;
+  private stopTimer = () => {};
   private volumes: Volumes;
 
   constructor(
@@ -334,7 +335,7 @@ export class KaraokePlayer {
     }
     if (this.melodyOn) this.startMelody();
     if (this.solfaOn) this.startSolfa();
-    this.timer = window.setInterval(() => this.tick(), 100);
+    this.stopTimer = every(100, () => this.tick());
     this.tick();
   }
 
@@ -407,7 +408,7 @@ export class KaraokePlayer {
   }
 
   private stopOutput() {
-    window.clearInterval(this.timer);
+    this.stopTimer();
     for (const t of this.active) t.el.pause();
     // Disconnecting the melody bus silences every oscillator already scheduled on it.
     this.melodyOut?.disconnect();
