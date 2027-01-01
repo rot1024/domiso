@@ -1,13 +1,15 @@
 // domiso CLI: turns a song into karaoke data for the domiso app.
 //
 //   pnpm cli <song> [--inst <instrumental>] [-o <dir>] [--title <title>] [--model <file>]
+//   pnpm cli separate <song>      (step 1 alone, written as WAV)
 //   pnpm cli record [--process]   (records what the computer plays; see cli/record.ts)
 //
 // 0. Cuts silence at the start and end of the song
 // 1. Separates the vocals and the instrumental with an AI model (Stem Fission, or one of audio-separator's)
 // 2. With --inst, aligns the official instrumental to the song and uses it as the backing track
 // 3. Analyzes the vocals into semitone bars with the same code the app uses; with --lyrics, one for every syllable
-// 4. Writes <title>.domiso.json; vocals, instrumental and the trimmed original as AAC (.m4a); the guide melody as MIDI
+// 4. Writes <title>.domiso.json; vocals, instrumental and the trimmed original as AAC (.m4a), or as WAV with --wav;
+//    the guide melody as MIDI
 import { spawnSync } from "node:child_process";
 import { recordCommand } from "./record";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -50,6 +52,7 @@ const viaUv = (project: string, script: string) => [
 ];
 
 const USAGE = `使い方: pnpm cli <曲の音声> [オプション]
+       pnpm cli separate <曲の音声> [オプション]   声と伴奏に分けるだけ（詳しくは pnpm cli separate --help）
        pnpm cli record [オプション]   PC で再生している音を録音（詳しくは pnpm cli record --help）
 
   --inst <file>        公式のインスト音源。指定すると AI 分離のインストの代わりに伴奏として使う
@@ -62,15 +65,32 @@ const USAGE = `使い方: pnpm cli <曲の音声> [オプション]
   --model-dir <dir>    モデルの保存先（既定: ~/.cache/domiso/models）
   --separator <cmd>    audio-separator コマンド（既定: uv で cli/separator の環境から実行）。
                        --model を省くと ${DEFAULT_SEPARATOR_MODEL} を使う
+  --wav                音声を AAC（.m4a）ではなく WAV で書き出す
   --bitrate <rate>     AAC のビットレート（既定: 192k）
   --no-trim            前後の無音をカットしない
   --grid <16|8|off>    音符を拍のマス目に合わせる細かさ（既定: 16 = 16分音符程度。off で声のとおり）。
                        歌詞があるときは、音符は歌った時刻のままで、拍の線だけを付ける
   -h, --help           このヘルプ`;
 
-function main() {
-  const { values, positionals } = parseArgs({
+const SEPARATE_USAGE = `使い方: pnpm cli separate <曲の音声> [オプション]
+
+声と伴奏に分けて、<曲名>.separated.vocals.wav と <曲名>.separated.inst.wav に書き出す。採譜はせず、前後の無音も残す。
+
+  -o, --out <dir>      出力先（既定: ./<タイトル>）
+  --title <title>      曲名（既定: 入力ファイル名）
+  --model <name>       分離のモデル（pnpm cli --help を参照）
+  --model-dir <dir>    モデルの保存先（既定: ~/.cache/domiso/models）
+  --separator <cmd>    audio-separator コマンド。--model を省くと ${DEFAULT_SEPARATOR_MODEL} を使う
+  -h, --help           このヘルプ`;
+/** "wav" and "no-trim" ask for what it does anyway. */
+const SEPARATE_OPTIONS = ["out", "title", "model", "model-dir", "separator", "wav", "no-trim", "help"];
+
+/** With `only`, nothing but the separation. */
+function main(argv: string[], only = false) {
+  const { values, positionals, tokens } = parseArgs({
+    args: argv,
     allowPositionals: true,
+    tokens: true,
     options: {
       inst: { type: "string" },
       out: { type: "string", short: "o" },
@@ -81,6 +101,7 @@ function main() {
       model: { type: "string" },
       "model-dir": { type: "string", default: join(homedir(), ".cache", "domiso", "models") },
       separator: { type: "string" },
+      wav: { type: "boolean" },
       bitrate: { type: "string", default: "192k" },
       "no-trim": { type: "boolean" },
       grid: { type: "string", default: "16" },
@@ -88,9 +109,11 @@ function main() {
     },
   });
   if (values.help || positionals.length !== 1) {
-    console.log(USAGE);
+    console.log(only ? SEPARATE_USAGE : USAGE);
     process.exit(values.help ? 0 : 1);
   }
+  const unused = only && tokens.find((t) => t.kind === "option" && !SEPARATE_OPTIONS.includes(t.name));
+  if (unused && unused.kind === "option") fail(`separate では ${unused.rawName} は使えません`);
 
   const input = userPath(positionals[0]);
   if (!existsSync(input)) fail(`ファイルがありません: ${input}`);
@@ -112,6 +135,14 @@ function main() {
 
   const title = values.title ?? basename(input, extname(input));
   const outDir = userPath(values.out ?? title);
+  const ext = values.wav ? "wav" : "m4a";
+  const nameOf = (part: string) => `${title}.${part}.${ext}`;
+  // Named apart from the files of a song made with --wav: those are trimmed, and its notes would no longer fit.
+  const separated = [`${title}.separated.vocals.wav`, `${title}.separated.inst.wav`];
+  const given = [input, ...(values.inst ? [userPath(values.inst)] : [])];
+  for (const name of only ? separated : ["vocals", "inst", "original", "guide"].map(nameOf)) {
+    if (given.includes(join(outDir, name))) fail(`元の音声を上書きしてしまいます: ${join(outDir, name)}（-o で別の出力先を指定してください）`);
+  }
   mkdirSync(outDir, { recursive: true });
   const work = mkdtempSync(join(tmpdir(), "domiso-"));
   // fail() exits without going through the finally below.
@@ -130,7 +161,8 @@ function main() {
     // 0. Silence. Everything after works on the trimmed song, so all outputs share one timeline.
     let source = input;
     let audioStart = 0;
-    if (!values["no-trim"]) {
+    // Separated alone, the parts keep the length of the song, to be laid over it elsewhere.
+    if (!only && !values["no-trim"]) {
       const mono = decodeMono(input, ALIGN_RATE, work);
       const total = mono.length / ALIGN_RATE;
       const { start, end } = soundRange(mono, ALIGN_RATE);
@@ -157,8 +189,16 @@ function main() {
     const vocalsWav = join(work, "vocals.wav");
     if (!existsSync(vocalsWav)) fail("分離結果のボーカルが見つかりません");
 
-    // 2. Backing track.
     let instWav = join(work, "inst.wav");
+    if (only) {
+      if (!existsSync(instWav)) fail("分離結果のインストが見つかりません");
+      writeWav(vocalsWav, join(outDir, separated[0]));
+      writeWav(instWav, join(outDir, separated[1]));
+      console.log(`\n完了（${((Date.now() - started) / 1000).toFixed(0)}秒）: ${outDir}\n  ${separated.join("\n  ")}`);
+      return;
+    }
+
+    // 2. Backing track.
     if (values.inst) {
       step("インストの位置を合わせています");
       instWav = alignInstrumental(userPath(values.inst), source, work);
@@ -202,12 +242,14 @@ function main() {
 
     // 4. Output.
     step("書き出し中");
-    const vocalsFile = `${title}.vocals.m4a`;
-    const instFile = `${title}.inst.m4a`;
-    const originalFile = `${title}.original.m4a`;
-    encodeAac(vocalsWav, join(outDir, vocalsFile), values.bitrate);
-    encodeAac(instWav, join(outDir, instFile), values.bitrate);
-    encodeAac(source, join(outDir, originalFile), values.bitrate);
+    const writeAudio = (from: string, name: string, options?: string[]) =>
+      values.wav ? writeWav(from, join(outDir, name)) : encodeAac(from, join(outDir, name), values.bitrate, options);
+    const vocalsFile = nameOf("vocals");
+    const instFile = nameOf("inst");
+    const originalFile = nameOf("original");
+    writeAudio(vocalsWav, vocalsFile);
+    writeAudio(instWav, instFile);
+    writeAudio(source, originalFile);
     const song: Song = {
       format: "domiso-karaoke",
       version: 1,
@@ -230,11 +272,11 @@ function main() {
     const midiFile = `${title}.guide.mid`;
     writeFileSync(join(outDir, midiFile), melodyToMidi(result.notes, title));
     // The audio version follows the recording's tuning, so it sits right against the backing track.
-    const guideFile = `${title}.guide.m4a`;
+    const guideFile = nameOf("guide");
     const guideWav = join(work, "guide.wav");
     writeFileSync(guideWav, encodeWav(renderMelody(result.notes, 44100, song.duration, result.offsetCents), 44100));
     // In stereo: on a mono track of plain tones, ffmpeg's AAC encoder can go on forever at 192k.
-    encodeAac(guideWav, join(outDir, guideFile), values.bitrate, ["-ac", "2"]);
+    writeAudio(guideWav, guideFile, ["-ac", "2"]);
 
     const voiced = result.contour.filter((m) => m !== null).length * result.hop;
     console.log(`
@@ -246,7 +288,7 @@ function main() {
   ${originalFile}（原曲。前後の無音だけカット）
   ${guideFile}（ガイドメロディの音声）
   ${midiFile}（ガイドメロディの MIDI。DAW などで使えます）
-.domiso.json と .m4a を、domiso のカラオケの「ファイルを開く」からまとめて選んでください（原曲は省いても構いません）。`);
+.domiso.json と .${ext} を、domiso のカラオケの「ファイルを開く」からまとめて選んでください（原曲は省いても構いません）。`);
     if (sung) reportDoubts(sung, readingFile);
   } finally {
     rmSync(work, { recursive: true, force: true });
@@ -366,6 +408,11 @@ function encodeAac(input: string, output: string, bitrate: string, options: stri
   run("ffmpeg", ["-y", "-v", "error", "-i", input, ...options, "-c:a", "aac", "-b:a", bitrate, "-movflags", "+faststart", output]);
 }
 
+/** In 32-bit floats: a separated part can be louder than full scale, and would be clipped as integers. */
+function writeWav(input: string, output: string) {
+  run("ffmpeg", ["-y", "-v", "error", "-i", input, "-vn", "-c:a", "pcm_f32le", output]);
+}
+
 function run(cmd: string, args: string[]) {
   const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   if (r.error) fail(`${cmd} を実行できません: ${r.error.message}`);
@@ -404,6 +451,8 @@ if (process.argv[2] === "record") {
     const r = spawnSync(process.execPath, [...process.execArgv, process.argv[1], file, ...extra], { stdio: "inherit" });
     process.exit(r.status ?? 1);
   });
+} else if (process.argv[2] === "separate") {
+  main(process.argv.slice(3), true);
 } else {
-  main();
+  main(process.argv.slice(2));
 }

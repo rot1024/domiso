@@ -251,6 +251,8 @@ PC で AI によるボーカル分離（[Stem Fission](https://github.com/facebo
 pnpm cli 曲.wav                       # 声と伴奏の両方を AI で分離
 pnpm cli 曲.wav --inst 曲-inst.wav    # 公式インストがあれば、位置を合わせて伴奏に使う
 pnpm cli 曲.wav --lyrics 歌詞.txt     # 音節ごとの音符にして、歌詞を付ける
+pnpm cli 曲.wav --wav                 # 音声を m4a ではなく WAV で書き出す
+pnpm cli separate 曲.wav              # 声と伴奏に分けるだけ（WAV で書き出す）
 ```
 
 出力先（既定は `./<曲名>/`）に `<曲名>.domiso.json`、`<曲名>.vocals.m4a`、`<曲名>.inst.m4a`、
@@ -258,6 +260,9 @@ pnpm cli 曲.wav --lyrics 歌詞.txt     # 音節ごとの音符にして、歌�
 テンポは元の曲（打楽器を含むので拍が取りやすい）から検出する。マス目の細かさは `--grid 16`（既定）、`--grid 8`、
 `--grid off`（声のとおり）で選べる。
 音声はすべて同じ時間軸にそろっている。スマホに移し、「曲を追加」で .json と .m4a をまとめて選ぶ（原曲は省いてもよい）。
+
+`separate` は `<曲名>.separated.vocals.wav` と `<曲名>.separated.inst.wav` だけを作る。採譜はせず、前後の無音も残すので、元の曲と同じ長さになる。
+`--wav` を付けると、上の .m4a がすべて .wav になる。WAV は 32bit float で、1 曲 4 分なら 1 ファイル 80MB ほどになる。
 
 必要なもの: Node.js、ffmpeg、git、[uv](https://docs.astral.sh/uv/)。
 
