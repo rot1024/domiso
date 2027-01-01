@@ -41,8 +41,11 @@ interface Limits {
   scoop: number;
   dip: number;
   end: number;
-  /** How much of a scoop, a fall or a lift there must be: semitones times seconds off the note. */
-  much: number;
+  /**
+   * How long, in seconds, a scoop or a turn must be off the note, and a fall or a lift as far as `end`. Consonants and the end of the
+   * voice bend the pitch, too, but too shortly to be heard: by ear, 0.11 is a scoop and 0.08 is none.
+   */
+  off: number;
   up: number;
   down: number;
   /** The least swing of a vibrato to either side, and how many half swings it takes. */
@@ -51,9 +54,9 @@ interface Limits {
   /** ...and how long it goes on, in seconds. */
   swinging: number;
 }
-const SURE: Limits = { scoop: 0.7, dip: 0.9, end: 1, much: 0.08, up: 0.7, down: 1, swing: 0.2, swings: 5, swinging: 0.35 };
+const SURE: Limits = { scoop: 0.7, dip: 0.9, end: 1, off: 0.1, up: 0.7, down: 1, swing: 0.3, swings: 5, swinging: 0.4 };
 /** What is enough to measure what someone says is there. */
-const TOLD: Limits = { scoop: 0.3, dip: 0.35, end: 0.35, much: 0, up: 0.35, down: 0.35, swing: 0.1, swings: 3, swinging: 0 };
+const TOLD: Limits = { scoop: 0.3, dip: 0.35, end: 0.35, off: 0, up: 0.35, down: 0.35, swing: 0.1, swings: 3, swinging: 0 };
 
 /** This near, the voice is on the note, in semitones. */
 const ON = 0.35;
@@ -127,12 +130,6 @@ function around(song: Song, i: number): Around {
 /** Whether the voice may have gone this way, and the detector did not jump. */
 const glides = (x: number[], hop: number) => x.every((v, i) => !i || Math.abs(v - x[i - 1]) <= FASTEST * hop);
 
-/**
- * How much there is of a way, in semitones times seconds. The shorter a change of pitch, the larger it must be to be heard
- * as one: consonants and the end of the voice bend the pitch, too, but only for a moment.
- */
-const amount = (size: number, way: number[], hop: number) => Math.abs(size) * way.filter((v) => Math.abs(v) > ON).length * hop;
-
 /** Whether the voice is on the note from here on for a moment. */
 const arrives = (x: number[], i: number) => i + 4 <= x.length && x.slice(i, i + 4).every((v) => Math.abs(v) < ON + 0.05);
 
@@ -160,7 +157,7 @@ function scoop({ whole, lead }: Around, hop: number, limits: Limits, step: numbe
   let off = low;
   while (off > first && whole[off - 1] < -ON) off--;
   if (there && (off - Math.max(first, lead)) * hop > SOON) return null;
-  if (amount(deep, whole.slice(off, reached), hop) < limits.much - 1e-9) return null;
+  if (whole.slice(off, reached).filter((v) => v < -ON).length * hop < limits.off - 1e-9) return null;
   if (deep > -least || deep < -FURTHEST || (reached - low) * hop < WAY[0] - 1e-9 || time > WAY[1] || !glides(whole.slice(low, reached + 1), hop)) return null;
   return { kind: "scoop", cents: cents(-deep), from: seconds((begin - lead) * hop), sec: seconds(time) };
 }
@@ -172,7 +169,7 @@ function ending(tail: number[], hop: number, limits: Limits): Expression | null 
   const way = back.slice(0, left + 1);
   const far = median(back.slice(0, 3));
   if (left * hop < WAY[0] - 1e-9 || left * hop > WAY[1] || Math.abs(far) < limits.end || Math.abs(far) > FURTHEST) return null;
-  if (amount(far, back.slice(0, left), hop) < limits.much - 1e-9) return null;
+  if (way.filter((v) => Math.abs(v) >= limits.end).length * hop < limits.off - 1e-9) return null;
   // All of it on one side of the note, or it is a wobble.
   if (way.some((v) => Number.isNaN(v) || v * far < -ON * Math.abs(far)) || !glides(way, hop)) return null;
   return { kind: far < 0 ? "fall" : "lift", cents: cents(Math.abs(far)), sec: seconds(left * hop) };
@@ -229,7 +226,7 @@ function turn(whole: number[], hop: number, limits: Limits): Expression | null {
     const peak = Math.max(...whole.slice(i, to).map(Math.abs));
     const settled = (x: number[]) => Math.abs(median(x)) < ON + 0.05;
     if (
-      peak >= (side > 0 ? limits.up : limits.down) && peak <= FURTHEST && time >= TURN[0] - 1e-9 && time <= TURN[1] + 1e-9 && to + edge <= whole.length &&
+      peak >= (side > 0 ? limits.up : limits.down) && peak <= FURTHEST && time >= Math.max(TURN[0], limits.off) - 1e-9 && time <= TURN[1] + 1e-9 && to + edge <= whole.length &&
       part.every((v) => !Number.isNaN(v)) && glides(part, hop) && settled(whole.slice(i - edge, i)) && settled(whole.slice(to, to + edge)) &&
       peak * 100 > Math.abs(best?.cents ?? 0)
     ) {
