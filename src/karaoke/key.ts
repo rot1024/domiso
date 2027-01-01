@@ -15,22 +15,30 @@ const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29,
 const MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
 /**
+ * How much rarer a note outside the scale is taken to be than the profiles say. They rate single notes by ear;
+ * in melodies the notes that two keys don't share are what tells them apart, as when a chorus goes up a tone.
+ */
+const OUTSIDE = 0.3;
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+
+/**
  * Log-likelihood of a pitch class relative to "do", for a major key on do or a minor key on la
  * (which share do): movable do only needs to know where do is, and telling a key from its relative
  * minor from a melody alone is unreliable anyway.
  */
 const DO_PROFILE = (() => {
-  const p = MAJOR.map((v, r) => v + MINOR[(r - 9 + 12) % 12]);
+  const p = MAJOR.map((v, r) => (v + MINOR[(r - 9 + 12) % 12]) * (SCALE.includes(r) ? 1 : OUTSIDE));
   const sum = p.reduce((a, b) => a + b, 0);
   return p.map((v) => Math.log(v / sum));
 })();
 
 /**
- * Cost of moving do, in the same units as the evidence (seconds of melody × log-likelihood): a key
- * change needs roughly 10-15 seconds of melody that fits the new key better before it is believed,
- * so a few accidentals don't flip it.
+ * Cost of moving do, in the same units as the evidence (seconds of melody × log-likelihood), so that a few
+ * accidentals don't flip it: a verse or a chorus is enough to believe a key change, a line or two often isn't.
+ * Within a phrase it costs more, as songs change key between phrases.
  */
 const CHANGE_COST = 5;
+const WITHIN_PHRASE = 2;
 
 const mod12 = (n: number) => ((n % 12) + 12) % 12;
 
@@ -53,12 +61,14 @@ export function detectKeys(notes: SongNote[]): KeySpan[] {
     const dur = notes[i].end - notes[i].start;
     // The best place to have been at the previous note, staying or paying for a change.
     let best = 0;
+    const rested = i > 0 && notes[i].start - notes[i - 1].end >= PHRASE_REST;
+    const cost = rested ? CHANGE_COST : CHANGE_COST * WITHIN_PHRASE;
     if (i > 0) for (let d = 1; d < 12; d++) if (score[i - 1][d] > score[i - 1][best]) best = d;
     for (let d = 0; d < 12; d++) {
       let prev = 0;
       if (i > 0) {
         const stay = score[i - 1][d];
-        const move = score[i - 1][best] - CHANGE_COST;
+        const move = score[i - 1][best] - cost;
         prev = stay >= move ? stay : move;
         from[i][d] = stay >= move ? d : best;
       }

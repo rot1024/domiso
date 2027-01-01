@@ -46,6 +46,13 @@ describe("detectKeys", () => {
     }
   });
 
+  it("follows a chorus that is a tone higher every time", () => {
+    const parts = [0, 2, 0, 2, 0].map((up, i) => melody(5 + up, false, 30, i * 31, i + 3));
+    const k = detectKeys(parts.flat());
+    expect(k.map(keyName)).toEqual(["F", "G", "F", "G", "F"]);
+    k.forEach((s, i) => expect(Math.abs(s.start - i * 31)).toBeLessThan(4));
+  });
+
   it("is not moved by a few accidentals", () => {
     const notes = melody(7, false, 60);
     for (const i of [10, 30, 31, 70]) notes[i].midi += 1;
