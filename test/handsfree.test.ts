@@ -69,6 +69,24 @@ describe("choosing what to sing", () => {
     for (let i = 0; i < 300; i++) for (const n of c.next(i % 2 === 0).notes) expect(n >= 55 && n <= 67).toBe(true);
   });
 
+  it("asks for a place in the key in many keys, soon by name alone", () => {
+    const c = new NoteCourse(2, 60, new Map(), Math.random, { step: -4, from: 4 });
+    expect([c.topic(), c.keyed]).toEqual(["ミからドへ下がる", true]);
+    c.newTheme();
+    const set = Array.from({ length: 6 }, () => c.next(true));
+    expect(set.map((t) => t.blind)).toEqual([false, false, true, true, true, true]);
+    for (const { notes, tonic } of set) expect([notes[1] - notes[0], (notes[1] - tonic!) % 12]).toEqual([-4, 0]);
+    expect(new Set(set.map((t) => t.notes[0])).size).toBeGreaterThan(1);
+    for (let i = 0; i < 50; i++) {
+      const { notes, tonic, blind } = c.next(false);
+      expect(blind).toBeFalsy();
+      for (const n of notes) expect([0, 2, 4, 5, 7, 9, 11]).toContain((((n - tonic!) % 12) + 12) % 12);
+    }
+    // What was missed is heard when it comes back.
+    c.result(set[5], false);
+    expect([c.next(true), c.next(true), c.next(true)].at(-1)).toMatchObject({ notes: set[5].notes, tonic: set[5].tonic, blind: false });
+  });
+
   it("is about what is missed most", () => {
     const c = new NoteCourse(2, 60, new Map(MOVES.map((m) => [m, { n: 50, missed: m === -4 ? 40 : 2 }])));
     c.newTheme();

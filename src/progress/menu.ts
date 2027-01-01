@@ -29,8 +29,8 @@ export interface MenuSong {
 export type Task =
   /** The chord drill; `holdMs` if notes should be held longer than usual. */
   | { kind: "warmup"; tones: Tones; holdMs: number | null }
-  /** Two notes at a time, about one move, or about whatever is missed most. */
-  | { kind: "moves"; step: number | null }
+  /** Two notes at a time, about one move (`from` one place in the key, in semitones above do), or about whatever is missed most. */
+  | { kind: "moves"; step: number | null; from?: number }
   /** Practise by plan, or find in a take what to practise. */
   | { kind: "step"; step: NextStep }
   | { kind: "part"; part: Part }
@@ -121,11 +121,14 @@ function turn(weak: Pattern[], before: Run[]): Pattern | undefined {
     if (most) last.set(most[0], day);
   }
   const since = (p: Pattern) => last.get(p.step!) ?? 0;
-  return weak.slice(0, 2).sort((a, b) => since(a) - since(b))[0];
+  // A move and one place of it are the same practice here.
+  const moves = weak.filter((p, i) => weak.findIndex((q) => q.step === p.step) === i);
+  return moves.slice(0, 2).sort((a, b) => since(a) - since(b))[0];
 }
 
-function moves(weak: Pattern | undefined, maybe: Pattern | undefined): Chosen & { kind: "moves"; step: number | null } {
-  const rest = { kind: "moves" as const, step: (weak ?? maybe)?.step ?? null, minutes: 5 };
+function moves(weak: Pattern | undefined, maybe: Pattern | undefined): Chosen & { kind: "moves"; step: number | null; from?: number } {
+  const { step = null, from } = weak ?? maybe ?? {};
+  const rest = { kind: "moves" as const, step, ...(from === undefined ? {} : { from }), minutes: 5 };
   if (weak) return { ...rest, title: `「${weak.name}」を直す`, why: `一発で入れたのは${weak.rate}%${weak.tends ? `、${TENDS[weak.tends]}` : ""}` };
   if (maybe) return { ...rest, title: `「${maybe.name}」を調べる`, why: "外しやすいかもしれない動き。回数を増やして確かめる" };
   return { ...rest, title: "2つの音をつなぐ", why: "はっきり外しやすい動きは、まだありません。いろいろな動きで調べる" };

@@ -1,7 +1,8 @@
 import type { SongNote } from "../karaoke/song";
+import { solfa } from "../karaoke/key";
 import { median } from "../pitch";
 import { midiName } from "../theory";
-import { ENTRY_OK, measurable, STEADY_OK, type Mark, type Run, type Vowel } from "./marks";
+import { degreeOf, ENTRY_OK, measurable, STEADY_OK, type Mark, type Run, type Vowel } from "./marks";
 
 const DAY = 86400_000;
 /** Changes are shown against the time before, as long as it is between two lessons. */
@@ -9,7 +10,10 @@ export const PERIOD_DAYS = 14;
 
 /** With fewer notes than this, a figure says more about chance than about the singer. */
 const ENOUGH = 30;
-const ENOUGH_FOR_PATTERN = 50;
+/** The limit below is strict enough for this few: a move comes about ten times in a song. */
+const ENOUGH_FOR_PATTERN = 20;
+/** Until so many were sung, what looks weak but is not certain goes on being looked into. */
+const UNDECIDED = 50;
 
 export interface Ability {
   id: string;
@@ -116,6 +120,11 @@ export function moveName(step: number): string | null {
   return size && `${size}${step > 0 ? "上がる" : "下がる"}`;
 }
 
+/** e.g. "ミからドへ下がる"; `from` in semitones above do. */
+export function degreeMoveName(step: number, from: number, name = (midi: number) => solfa(midi)): string {
+  return `${name(from)}から${name(from + step)}へ${step > 0 ? "上がる" : "下がる"}`;
+}
+
 const COMPARED = [
   { source: "song", help: "none" },
   { source: "song", help: "along" },
@@ -147,6 +156,9 @@ interface Feature {
   move?: boolean;
   step?: number;
   parts?: [string, string];
+  /** Where in the key the move starts, and the same move from anywhere. */
+  from?: number;
+  within?: string;
 }
 
 /** `high` and `low`: where the top and bottom quarter of what was sung begin. */
@@ -162,13 +174,19 @@ function featuresOf(m: Mark, { low, high }: { low: number; high: number }): Feat
   if (high > low && m.midi <= low) single.push({ name: `低い音（${midiName(low)}から下）` });
   // Without a step: practising the move alone does not put a combination right.
   const both = move ? single.slice(1).map((f): Feature => ({ name: `${f.name}で、${move}`, move: true, parts: [move, f.name] })) : [];
-  return [...single, ...both];
+  const placed: Feature[] =
+    move && step.step !== undefined && m.degree !== undefined
+      ? [step.step].map((s) => ({ s, from: degreeOf(m.degree! - s, 0) })).map(({ s, from }) => ({ name: degreeMoveName(s, from), move: true, step: s, from, within: move }))
+      : [];
+  return [...single, ...both, ...placed];
 }
 
 export interface Pattern {
   name: string;
   /** The move in semitones, if it is about one alone. */
   step?: number;
+  /** Where in the key it starts, in semitones above do, if it is that which is hard and not the move anywhere. */
+  from?: number;
   /** Notes looked at: the latest ones, so that what was put right is forgotten. */
   count: number;
   /** Percent hit at once; null while there are not enough notes to tell. */
@@ -177,8 +195,8 @@ export interface Pattern {
   tends?: "low" | "high";
 }
 
-/** The highest rate that `hits` of `n` leaves likely (Wilson's limit, 95% unless `z` is given). */
-function likelyAtMost(hits: number, n: number, z = 1.96): number {
+/** The highest rate that `hits` of `n` leaves likely (Wilson's limit, `z` standard deviations off). */
+function likelyAtMost(hits: number, n: number, z: number): number {
   const p = hits / n;
   return (p + (z * z) / (2 * n) + z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n))) / (1 + (z * z) / n);
 }
@@ -189,6 +207,10 @@ const PLACES = 5;
 const LATEST = 100;
 /** There are many combinations, some of which are bound to look bad by chance. */
 const Z_BOTH = 3;
+/** Looked at again and again as the notes come in, 20 notes with this raise no more false alarms than 50 with 1.96 (about one in twenty moves). */
+const Z = 2.3;
+/** As many of the same move from elsewhere in the key it takes to tell that it is not the move itself. */
+const SIBLINGS = 10;
 /** As many other notes it takes to tell how well things go without what is looked at. */
 const OTHERS = 30;
 /** Less than this is not worth practising for, however certain. */
@@ -206,10 +228,12 @@ function tendency(low: number, high: number): Pattern["tends"] {
  * What is missed more often than the rest, and not by chance; then what may be, but was not sung often enough yet.
  * Notes are compared with the others of the same song or exercise, sung with the same help in the same two weeks:
  * otherwise all that a hard song is full of would look weak, and so would what was sung before getting better.
- * A combination counts only if it is harder than either of its parts.
+ * A combination counts only if it is harder than either of its parts, and a move at one place of the key only if it is
+ * harder than the same move elsewhere.
  */
 export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; open: Pattern[] } {
-  const recent = within(focused(runs).filter((r) => r.kind !== "cause" && r.kind !== "test"), now - 4 * PERIOD_DAYS * DAY, now).sort((a, b) => a.at.localeCompare(b.at));
+  // Two notes sung by name alone are all about what is weak: there is nothing as hard to compare them with.
+  const recent = within(focused(runs).filter((r) => r.kind !== "cause" && r.kind !== "test" && !(r.kind === "moves" && r.help === "none")), now - 4 * PERIOD_DAYS * DAY, now).sort((a, b) => a.at.localeCompare(b.at));
   const pitches = recent.flatMap((r) => r.marks).flatMap((m) => (m.entry === null ? [] : [m.midi])).sort((a, b) => a - b);
   const range = { low: quantile(pitches, 0.25), high: quantile(pitches, 0.75) };
 
@@ -221,7 +245,9 @@ export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; 
     with: Map<string, { n: number; hits: number }>;
   }
   const alike = new Map<string, Alike>();
-  const groups = new Map<string, Feature & { sung: { hit: boolean; entry: number; among: Alike; place: string }[] }>();
+  /** `placed`: the move with its place in the key. */
+  type Sung = { hit: boolean; entry: number; among: Alike; place: string; placed?: string };
+  const groups = new Map<string, Feature & { sung: Sung[] }>();
   for (const r of recent) {
     const period = Math.floor((now - Date.parse(r.at)) / (PERIOD_DAYS * DAY));
     const key = [r.source, r.songKey, r.source === "drill" && r.kind, r.help, period].join("|");
@@ -233,10 +259,12 @@ export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; 
       const add = (c: { n: number; hits: number }) => ({ n: c.n + 1, hits: c.hits + (ok ? 1 : 0) });
       among.all = add(among.all);
       if (m.step) among.moved = add(among.moved);
-      for (const f of featuresOf(m, range)) {
+      const features = featuresOf(m, range);
+      const placed = features.find((f) => f.within)?.name;
+      for (const f of features) {
         among.with.set(f.name, add(among.with.get(f.name) ?? { n: 0, hits: 0 }));
         const g = groups.get(f.name) ?? { ...f, sung: [] };
-        g.sung.push({ hit: ok, entry: m.entry, among, place: `${r.songKey}|${m.at ?? m.midi}` });
+        g.sung.push({ hit: ok, entry: m.entry, among, place: `${r.songKey}|${m.at ?? m.midi}`, placed });
         groups.set(f.name, g);
       }
     }
@@ -247,11 +275,16 @@ export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; 
     const own = w.get(name)!;
     return all.n - own.n >= OTHERS ? (all.hits - own.hits) / (all.n - own.n) : null;
   };
-  const counted = [...groups.values()].flatMap(({ sung, ...f }) => {
-    const latest = sung.flatMap((x) => {
-      const usual = others(x.among, f);
+  /** The notes of a feature, each with how well the others of its kind went. */
+  const known = ({ sung, ...f }: Feature & { sung: Sung[] }) =>
+    sung.flatMap((x) => {
+      // For one place in the key, the same move elsewhere is none of the others: it is compared with separately.
+      const usual = others(x.among, f.within === undefined ? f : { name: f.within, move: true });
       return usual === null ? [] : [{ ...x, usual }];
-    }).slice(-LATEST);
+    });
+  const counted = [...groups.values()].flatMap((g) => {
+    const { sung: _, ...f } = g;
+    const latest = known(g).slice(-LATEST);
     const n = latest.length;
     if (!n) return [];
     const hits = latest.filter((x) => x.hit).length;
@@ -260,7 +293,18 @@ export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; 
     return [{ ...f, n, hits, tends: tendency(low, n - hits - low), share: hits / n, usual, places: new Set(latest.map((x) => x.place)).size }];
   });
   const shares = new Map(counted.map((g) => [g.name, g.share]));
+  /** The same move from elsewhere in the key: how many, and how much less than usual was hit. */
+  const siblings = (g: Feature) => {
+    const rest = known(groups.get(g.within!)!).filter((x) => x.placed !== undefined && x.placed !== g.name).slice(-LATEST);
+    return { n: rest.length, short: rest.reduce((a, x) => a + x.usual - (x.hit ? 1 : 0), 0) / Math.max(1, rest.length) };
+  };
   const all = counted
+    .flatMap((g) => {
+      if (g.within === undefined) return [g];
+      const same = siblings(g);
+      // By how much the same move is missed more than usual elsewhere.
+      return same.n >= SIBLINGS ? [{ ...g, usual: g.usual - Math.max(0, same.short) }] : [];
+    })
     .map((g) => (g.parts ? { ...g, usual: Math.min(g.usual, ...g.parts.map((p) => shares.get(p) ?? 1)) } : g))
     .sort((a, b) => a.share - a.usual - (b.share - b.usual));
   const enough = (g: (typeof all)[number]) => g.n >= ENOUGH_FOR_PATTERN && g.places >= PLACES;
@@ -269,12 +313,14 @@ export function weakPatterns(runs: Run[], now = Date.now()): { sure: Pattern[]; 
     count: g.n,
     rate,
     ...(g.step === undefined ? {} : { step: g.step }),
+    ...(g.from === undefined ? {} : { from: g.from }),
     ...(rate === null || !g.tends ? {} : { tends: g.tends }),
   });
-  return {
-    sure: all.filter((g) => enough(g) && g.share < g.usual - NOTICEABLE && likelyAtMost(g.hits, g.n, g.parts && Z_BOTH) < g.usual).map((g) => made(g, Math.round(g.share * 100))),
-    open: all.filter((g) => !g.parts && g.n >= 10 && !enough(g) && g.share < g.usual - 0.1).map((g) => made(g, null)),
-  };
+  const certain = all.filter((g) => enough(g) && g.share < g.usual - NOTICEABLE && likelyAtMost(g.hits, g.n, g.parts || g.within ? Z_BOTH : Z) < g.usual);
+  // A move that only looks weak for one place in the key is not weak itself.
+  const sure = certain.filter((g) => !certain.some((p) => p.within === g.name && siblings(p).short < NOTICEABLE));
+  const open = all.filter((g) => !g.parts && !g.within && !certain.includes(g) && g.n >= 10 && (g.n < UNDECIDED || !enough(g)) && g.share < g.usual - 0.1);
+  return { sure: sure.map((g) => made(g, Math.round(g.share * 100))), open: open.map((g) => made(g, null)) };
 }
 
 export type NoteState = "ok" | "low" | "high" | null;

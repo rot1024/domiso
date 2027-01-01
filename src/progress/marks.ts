@@ -1,3 +1,4 @@
+import { notesDo } from "../karaoke/key";
 import { median } from "../pitch";
 import type { KaraokePlayer } from "../karaoke/player";
 import type { SongNote } from "../karaoke/song";
@@ -13,6 +14,8 @@ export interface Mark {
   length: number;
   /** Semitones from the note before, if it was not long ago. */
   step: number | null;
+  /** Semitones above do, 0 to 11, where there is a key. */
+  degree?: number;
   /** Whether it is sung after a rest, or on its own. */
   rest: boolean;
   /** Where the voice came in, before there was time to correct it. */
@@ -59,6 +62,9 @@ export interface Run {
   /** Notes that went by while the microphone may have heard the speakers, and so could not be judged. */
   unjudged?: number;
 }
+
+/** Semitones above do, whatever the octave. */
+export const degreeOf = (midi: number, tonic: number) => (((Math.round(midi) - tonic) % 12) + 12) % 12;
 
 /** Closer than this to the right note when the voice comes in, nothing else can have been meant. */
 export const ENTRY_OK = 50;
@@ -146,7 +152,7 @@ interface Heard {
 }
 
 /** The notes of a song sung in one stretch at one speed. Notes the transcription was unsure of tell nothing about the singer. */
-export function songMarks(song: SongNote[], targets: { midi: number }[], heard: Heard[], speed: number): Mark[] {
+export function songMarks(song: SongNote[], targets: { midi: number }[], heard: Heard[], speed: number, dos?: number[]): Mark[] {
   if (!heard.length) return [];
   const points = heard.map((p) => ({ t: p.t / speed, m: p.m }));
   const [from, to] = [heard[0].t, heard[heard.length - 1].t];
@@ -164,6 +170,7 @@ export function songMarks(song: SongNote[], targets: { midi: number }[], heard: 
         midi: Math.round(targets[i].midi),
         step: gap < FORGOTTEN && !before.doubt?.length ? Math.round(n.midi - before.midi) : null,
         rest,
+        ...(dos ? { degree: degreeOf(n.midi, dos[i]) } : {}),
         ...made,
         ...(vowel ? { vowel } : {}),
         at: n.start,
@@ -215,7 +222,7 @@ export class SongLog {
     const { heard, speed, help, id } = this;
     const { alone, latencyMs } = this.heardBy;
     const { song, notes } = this.player;
-    const marks = alone ? songMarks(song.notes, notes, heard, speed) : [];
+    const marks = alone ? songMarks(song.notes, notes, heard, speed, notesDo(song, false)) : [];
     const went = (n: SongNote) => n.start >= heard[0].t && n.end <= heard[heard.length - 1].t;
     const unjudged = alone || !heard.length ? 0 : song.notes.filter(went).length;
     if (!marks.length && !unjudged) return;

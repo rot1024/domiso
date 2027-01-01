@@ -1,10 +1,26 @@
+import { solfa, spokenSolfa } from "../karaoke/key";
+import { degreeMoveName, moveName } from "../progress/abilities";
 import type { Run } from "../progress/marks";
 import { ENTRY_OK } from "../progress/marks";
 
 /** Notes to be heard, then sung. */
 export interface Task {
   notes: number[];
+  /** The do of the key they are in, whose chord is heard first. */
+  tonic?: number;
+  /** To be sung by their names after the chord, without being heard. */
+  blind?: boolean;
 }
+
+/** What a practice is about: a move, anywhere or from one place in the key, in semitones above do. */
+export interface Focus {
+  step: number;
+  from?: number;
+}
+
+const SCALE = [0, 2, 4, 5, 7, 9, 11];
+/** The first of a set are heard; then the key alone must do. */
+const HEARD = 2;
 
 /** The moves asked for: none is larger than a fifth, nor a tritone. */
 export const MOVES = [1, 2, 3, 4, 5, 7].flatMap((n) => [n, -n]);
@@ -44,20 +60,36 @@ export class NoteCourse {
   /** The move the first half of a set is about. */
   theme: number | null = null;
   private themes: number[] = [];
+  /** How many tasks of this set were about the theme. */
+  private themed = 0;
 
   constructor(
     private size: 1 | 2,
-    private home: number,
+    readonly home: number,
     private counts: Counts = new Map(),
     private rand = Math.random,
     /** The one move every set is about. */
-    private only: number | null = null,
+    private only: Focus | null = null,
   ) {}
+
+  /** Whether it is about a place in the key. */
+  get keyed() {
+    return this.only?.from !== undefined;
+  }
+
+  /** What the set is about, in words to be read or `spoken`. */
+  topic(spoken = false): string {
+    if (this.only?.from === undefined) return moveName(this.theme!)!;
+    return degreeMoveName(this.only.step, this.only.from, (m) => (spoken ? spokenSolfa(solfa(m)) : solfa(m)));
+  }
 
   /** Starts a set about the move most likely to be missed, other than those of the last sets. */
   newTheme() {
     if (this.size === 1) return;
-    if (this.only !== null) return void (this.theme = this.only);
+    if (this.only) {
+      this.themed = 0;
+      return void (this.theme = this.only.step);
+    }
     const open = MOVES.filter((m) => !this.themes.includes(m));
     const worst = Math.max(...open.map((m) => risk(this.counts, m)));
     const equal = open.filter((m) => risk(this.counts, m) === worst);
@@ -68,11 +100,20 @@ export class NoteCourse {
   next(themed: boolean): Task {
     for (const b of this.back) b.wait--;
     const due = this.back.findIndex((b) => b.wait <= 0);
-    if (due >= 0) return this.take(this.back.splice(due, 1)[0].task);
+    if (due >= 0) {
+      const [{ task }] = this.back.splice(due, 1);
+      return this.take(task.blind ? { ...task, blind: false } : task);
+    }
     if (this.size === 1) return this.take({ notes: [this.note(LOW, HIGH)] });
     const move = themed && this.theme !== null ? this.theme : this.move();
     const first = this.note(Math.max(LOW, LOW - move), Math.min(HIGH, HIGH - move));
-    return this.take({ notes: [first, first + move] });
+    const notes = [first, first + move];
+    const from = this.only?.from;
+    if (from === undefined) return this.take({ notes });
+    // Each in another key, or it would be the same two notes every time.
+    if (themed) return this.take({ notes, tonic: first - from, blind: this.themed++ >= HEARD });
+    const places = SCALE.filter((d) => SCALE.includes((d + move + 12) % 12));
+    return this.take({ notes, tonic: first - places[Math.floor(this.rand() * places.length)] });
   }
 
   /** What came of a task at the first try. `heard`: whether all of it was sung. */

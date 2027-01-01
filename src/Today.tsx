@@ -82,7 +82,7 @@ export function Today() {
     if (i.kind === "cause") return go({ id: "cause", from: i.from });
     void guarded(() => {
       if (i.kind === "warmup") return startDrill(setLoading, { pattern: i.tones, rounds: WARMUP_ROUNDS, ...(i.holdMs ? { holdMs: i.holdMs } : {}) });
-      if (i.kind === "moves") return startHandsFree(setLoading, { step: i.step, minutes: i.minutes });
+      if (i.kind === "moves") return startHandsFree(setLoading, { step: i.step, from: i.from, minutes: i.minutes });
       if (i.kind === "test") return startTest(setLoading);
       if (i.kind === "whole") return startSinging(null, !i.first);
       return startSinging(i.part, i.kind === "recall");

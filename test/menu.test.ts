@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Plan } from "../src/karaoke/plan";
 import type { Take } from "../src/karaoke/take";
+import { weakPatterns } from "../src/progress/abilities";
 import type { Mark, Run } from "../src/progress/marks";
 import { historyOf, makeMenu, testsOf, type MenuSong } from "../src/progress/menu";
 
@@ -25,7 +26,7 @@ const kinds = (runs: Run[], s: MenuSong | null = song) => menu(runs, s).map((i) 
 const item = (runs: Run[], kind: string, s: MenuSong | null = song) => menu(runs, s).find((i) => i.kind === kind);
 /** Two notes at a time, of several moves, with how many of 10 were missed of each. */
 const moved = (days: number, misses: Record<number, number>) =>
-  run(days, Object.entries(misses).flatMap(([step, miss]) => Array.from({ length: 60 }, (_, i) => mark({ step: Number(step), midi: 55 + (i % 7), entry: (i * 3) % 10 < miss ? -80 : 0 }))), { source: "drill", songKey: undefined, kind: "moves" });
+  run(days, Object.entries(misses).flatMap(([step, miss]) => Array.from({ length: 60 }, (_, i) => mark({ step: Number(step), midi: 55 + (i % 7), entry: (i * 3) % 10 < miss ? -80 : 0 }))), { source: "drill", songKey: undefined, kind: "moves", help: "cue" });
 const take = (days: number, to = 20, hour = 12) => ({ id: `take${days}-${hour}`, created: ago(days, hour), score: 50, points: Array.from({ length: to * 2 }, (_, i) => ({ t: i / 2, m: 60, r: i / 2 })) }) as Take;
 const plan = (days: number, finished = false) => ({ id: `plan${days}`, created: ago(days, 13), focus: ["a"], progress: {}, phrases: [], finished }) as unknown as Plan;
 
@@ -48,7 +49,7 @@ describe("today's menu", () => {
   it("takes turns between the two worst moves, whichever is worse by now", () => {
     const first = moved(3, { [-2]: 8, 5: 6, 4: 0, 2: 0, 1: 0 });
     expect(item([first], "moves")).toMatchObject({ step: -2 });
-    const many = (step: number) => run(2, Array.from({ length: 20 }, () => mark({ step })), { source: "drill", kind: "moves" });
+    const many = (step: number) => run(2, Array.from({ length: 20 }, () => mark({ step })), { source: "drill", kind: "moves", help: "cue" });
     const then = { ...first, at: ago(4), kind: undefined };
     const ranked = { ...moved(3, { [-2]: 8, 5: 6, 4: 0, 2: 0, 1: 0 }), kind: undefined };
     expect(item([then, ranked, many(-2)], "moves")).toMatchObject({ step: 5 });
@@ -131,6 +132,55 @@ describe("today's menu", () => {
     const blind = (to: number) => run(0, [], { unjudged: to, span: [0, to] });
     expect(item([...runs, blind(20)], "whole", s)).toMatchObject({ done: true });
     expect(item([...runs, blind(10), blind(10), blind(10)], "whole", s)).toMatchObject({ done: false });
+  });
+});
+
+describe("a move at one place in the key", () => {
+  // Ten others, mi-do missed, and la-fa, as large, not.
+  const keyed = (days: number, missed: (degree: number) => boolean) =>
+    run(days, Array.from({ length: 60 }, (_, i) => (i % 3 === 0 ? mark({ step: 2, degree: 2, at: i }) : mark({ step: -4, degree: i % 3 === 1 ? 0 : 5, at: i, entry: missed(i % 3 === 1 ? 0 : 5) ? -80 : 0 }))));
+  const others = (days: number) => run(days, Array.from({ length: 40 }, (_, i) => mark({ step: 1, degree: 0, at: 100 + i })));
+  it("is practised in its key if the same move goes well elsewhere", () => {
+    const bad = [keyed(2, (d) => d === 0), others(2)];
+    expect(item(bad, "moves")).toMatchObject({ step: -4, from: 4, title: "「ミからドへ下がる」を直す" });
+    const { sure } = weakPatterns(bad, today);
+    expect(sure.map((p) => p.name)).toEqual(["ミからドへ下がる"]);
+  });
+  it("is the move itself if it is missed everywhere", () => {
+    const i = item([keyed(2, () => true), others(2)], "moves")!;
+    expect(i).toMatchObject({ step: -4, title: "「長3度下がる」を直す" });
+    expect(i).not.toHaveProperty("from");
+  });
+  it("is found next to a move that is hard anywhere, and through records without a key", () => {
+    const of = (from: number, n: number, good: number, step: number, degree?: number) => Array.from({ length: n }, (_, i) => mark({ step, ...(degree === undefined ? {} : { degree }), at: from + i, entry: i % 10 < good ? 0 : -80 }));
+    const names = (marks: Mark[]) => weakPatterns([run(2, marks)], today).sure.map((p) => p.name);
+    expect(names([...of(0, 30, 1, -4, 0), ...of(100, 30, 5, -4, 5), ...of(200, 40, 9, 2, 2)])).toContain("ミからドへ下がる");
+    expect(names([...of(0, 40, 4, -4), ...of(50, 20, 4, -4, 0), ...of(100, 20, 10, -4, 5), ...of(200, 40, 9, 2, 2)])).toContain("ミからドへ下がる");
+    // Notes without a key do not tell that it goes well elsewhere.
+    expect(names([...of(0, 40, 10, -4), ...of(50, 20, 1, -4, 0), ...of(200, 40, 9, 2, 2)])).not.toContain("ミからドへ下がる");
+  });
+  it("does not fail with few records", () => {
+    for (let n = 0; n < 60; n++) {
+      const marks = [mark({ step: -4, degree: 0, at: 0 }), mark({ step: -4, degree: 5, at: 1 }), ...Array.from({ length: n }, (_, i) => mark({ step: 2, degree: 2, at: 2 + i }))];
+      expect(weakPatterns([run(2, marks)], today).sure).toEqual([]);
+    }
+  });
+  it("leaves the other turn to another move", () => {
+    const both = run(2, [
+      ...Array.from({ length: 30 }, (_, i) => mark({ step: -4, degree: 0, at: i, entry: -80 })),
+      ...Array.from({ length: 30 }, (_, i) => mark({ step: -4, degree: 5, at: 50 + i, entry: i % 2 ? -80 : 0 })),
+      ...Array.from({ length: 30 }, (_, i) => mark({ step: 5, degree: 0, at: 100 + i, entry: i % 2 ? -80 : 0 })),
+      ...Array.from({ length: 90 }, (_, i) => mark({ step: 2, degree: 2, at: 200 + i })),
+    ]);
+    const practised = run(1, Array.from({ length: 20 }, () => mark({ step: -4, degree: 0 })), { source: "drill", kind: "moves", help: "none" });
+    // Hard from anywhere, it is not practised from one place alone.
+    expect(weakPatterns([both], today).sure.map((p) => p.step)).toEqual(expect.arrayContaining([-4, -4, 5]));
+    expect(item([both], "moves")).toMatchObject({ step: -4, title: "「長3度下がる」を直す" });
+    expect(item([both, practised], "moves")).toMatchObject({ step: 5 });
+  });
+  it("cannot be told from the move without having sung it elsewhere", () => {
+    const only = run(2, Array.from({ length: 20 }, (_, i) => mark({ step: -4, degree: 0, at: i, entry: -80 })));
+    expect(weakPatterns([only, others(2)], today).sure.map((p) => p.name)).toEqual(["長3度下がる"]);
   });
 });
 

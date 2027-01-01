@@ -110,7 +110,7 @@ const run = (days: number, marks: Mark[], more: Partial<Run> = {}): Run => ({ id
 
 describe("records of trials", () => {
   const many = Array.from({ length: 120 }, (_, i) => ({ ...mark(i, i % 2 ? 90 : 0), step: i % 2 ? 2 : 5 }));
-  it("would show weak points otherwise", () => expect(weakPatterns([run(1, many, { source: "drill", kind: "moves" })], now).sure).not.toEqual([]));
+  it("would show weak points otherwise", () => expect(weakPatterns([run(1, many, { source: "drill", kind: "moves", help: "cue" })], now).sure).not.toEqual([]));
   it("are not taken for usual practice", () => {
     for (const kind of ["cause", "test"] as const) {
       const runs = [run(1, many, { source: "drill", kind })];

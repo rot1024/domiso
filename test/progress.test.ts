@@ -55,6 +55,11 @@ describe("marks of a song", () => {
     ]);
   });
 
+  it("know where in the key they are, also after a change of key", () => {
+    expect(songMarks(notes, notes, sung, 1, [0, 0, 2, 2]).map((m) => m.degree)).toEqual([0, 4, 0]);
+    expect(songMarks(notes, notes, sung, 1)[0]).not.toHaveProperty("degree");
+  });
+
   it("leave out notes that were only partly heard", () => {
     expect(songMarks(notes, notes, sung.filter((p) => p.t > 1.5 && p.t < 4.5), 1).map((m) => m.at)).toEqual([2]);
   });

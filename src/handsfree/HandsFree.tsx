@@ -47,7 +47,7 @@ export interface HandsFreeStart {
   /** The song to be sung, whole or in phrases; null for notes. */
   song: { song: Song; whole: boolean; voice: Media | null; inst: Media | null; original: Media | null } | null;
   /** Two notes at a time with full attention, as part of the day's menu: about one move, or what is missed most. */
-  focus?: { step: number | null; minutes: number };
+  focus?: { step: number | null; from?: number; minutes: number };
 }
 
 /** Starts as it was last set. Called from a tap, so audio and the microphone can start. */
@@ -186,7 +186,7 @@ export function HandsFree({ start: { audio, song, focus } }: { start: HandsFreeS
       const runs = getRuns();
       if (!song) {
         const size = !focus && prefs.asideKind === "one" ? 1 : 2;
-        return { kind: "notes", notes: new NoteCourse(size, homeOf(prefs), moveCounts(runs.filter((r) => r.source === "drill" && (!r.kind || r.kind === "moves"))), Math.random, focus?.step) };
+        return { kind: "notes", notes: new NoteCourse(size, homeOf(prefs), moveCounts(runs.filter((r) => r.source === "drill" && (!r.kind || (r.kind === "moves" && r.help !== "none")))), Math.random, focus && focus.step !== null ? { step: focus.step, from: focus.from } : null) };
       }
       const { whole } = song;
       const alone = judgesSongs(prefs);
@@ -221,7 +221,7 @@ export function HandsFree({ start: { audio, song, focus } }: { start: HandsFreeS
     };
     audio.sound.speech = prefs.speech;
     const mark = drillLog(focus ? { kind: "moves" } : { aside: true });
-    const run = new HandsFreeSession(course(), audio.sound, audio.tracker, { minutes: focus?.minutes ?? prefs.asideMinutes, tolerance: prefs.tolerance, alone: judgesSongs(prefs), onMark: (m) => mark(m, "cue") });
+    const run = new HandsFreeSession(course(), audio.sound, audio.tracker, { minutes: focus?.minutes ?? prefs.asideMinutes, tolerance: prefs.tolerance, alone: judgesSongs(prefs), onMark: mark });
     run.onState = setState;
     setSession(run);
     setState(run.state);
@@ -256,7 +256,7 @@ export function HandsFree({ start: { audio, song, focus } }: { start: HandsFreeS
       </header>
       <div className={`now ${s.phase}`}>
         <h1>{error ? "止まりました" : word}</h1>
-        <p>{s.phase === "done" ? s.tally : more}</p>
+        <p>{s.phase === "done" ? s.tally : more || s.names}</p>
       </div>
       <p className="error" role="alert">
         {error}

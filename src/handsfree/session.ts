@@ -1,8 +1,8 @@
+import { solfa } from "../karaoke/key";
 import type { Phrase } from "../karaoke/phrases";
 import type { KaraokePlayer } from "../karaoke/player";
 import type { PitchSample, PitchTracker } from "../pitch";
-import { moveName } from "../progress/abilities";
-import type { Mark } from "../progress/marks";
+import { degreeOf, type Help, type Mark } from "../progress/marks";
 import type { Sound } from "../sound";
 import { freqToMidi } from "../theory";
 import { after, every } from "../ticking";
@@ -20,6 +20,8 @@ export interface HandsFreeState {
   right: number;
   /** How it goes, in words. */
   tally: string;
+  /** The names of the notes to be sung, if they are in a key. */
+  names: string;
 }
 
 /** What is sung: notes after the piano, or the phrases of a song. */
@@ -49,7 +51,7 @@ export interface Options {
   tolerance: number;
   /** Whether the microphone hears the singer alone, and not what is played. */
   alone: boolean;
-  onMark: (mark: Mark) => void;
+  onMark: (mark: Mark, help: Help) => void;
 }
 
 /** Short sets with a pause after each: it is a voice, not a keyboard. */
@@ -61,6 +63,8 @@ const TRIES = 3;
 const SILENT_SEC = 6;
 /** The same mistake this many times in a row is worth words. */
 const IN_A_ROW = 3;
+/** How long the chord that tells the key is heard. */
+const CHORD_SEC = 1;
 /** Much better than it has to be. */
 const PRECISE = 12;
 
@@ -87,7 +91,7 @@ class Interrupt extends Error {}
  * singer falls silent and goes on when the voice is back.
  */
 export class HandsFreeSession {
-  state: HandsFreeState = { phase: "listen", topic: "", sung: 0, right: 0, tally: "" };
+  state: HandsFreeState = { phase: "listen", topic: "", sung: 0, right: 0, tally: "", names: "" };
   onState: (s: HandsFreeState) => void = () => {};
   /** Why everything under way is to end. */
   private why: "stop" | "skip" | "pause" | null = null;
@@ -211,11 +215,11 @@ export class HandsFreeSession {
         course.newTheme();
       }
       const themed = at < SET.notes / 2;
-      const topic = course.theme === null ? "1つの音" : themed ? moveName(course.theme)! : "いろいろな2つの音";
+      const topic = course.theme === null ? "1つの音" : themed ? course.topic() : "いろいろな2つの音";
       if (topic !== this.state.topic) {
         this.set({ topic });
         // A single note needs no words.
-        if (course.theme !== null) await this.guarded(() => this.say(themed ? `${topic}、2つの音です` : "混ぜます"));
+        if (course.theme !== null) await this.guarded(() => this.say(themed ? `${course.topic(true)}、${course.keyed ? "ドミソの和音のあとに歌います" : "2つの音です"}` : "混ぜます"));
       }
       const task = course.next(themed);
       const seen = { judged: false };
@@ -226,13 +230,15 @@ export class HandsFreeSession {
   private async noteTask(course: NoteCourse, task: Task, seen: { judged: boolean }) {
     const { tolerance } = this.opts;
     for (let tries = 0; tries < TRIES; ) {
-      const { heard, early } = await this.ask(task);
+      // Once it went wrong, it is heard.
+      const blind = !!task.blind && !tries && !seen.judged;
+      const { heard, early } = await this.ask(task, blind);
       const wrong = heard.find((h) => h.off === null || Math.abs(h.off) > tolerance);
       if (!seen.judged) {
         // Only the first try tells what the singer can do alone: after it, the difference was heard.
         seen.judged = true;
         // Sung along with the piano, how the voice came in was not heard.
-        if (!early) for (const h of heard) if (h.mark) this.opts.onMark(h.mark);
+        if (!early) for (const h of heard) if (h.mark) this.opts.onMark(task.tonic === undefined ? h.mark : { ...h.mark, degree: degreeOf(h.mark.midi, task.tonic) }, blind ? "none" : "cue");
         const right = !wrong && heard.every((h) => h.first);
         course.result(task, right, heard.every((h) => h.off !== null));
         this.count(right);
@@ -255,10 +261,11 @@ export class HandsFreeSession {
   }
 
   /** Plays the notes and returns what was sung back. Waits as long as nobody sings. */
-  private async ask(task: Task): Promise<{ heard: Heard[]; early: boolean }> {
+  private async ask(task: Task, blind = false): Promise<{ heard: Heard[]; early: boolean }> {
     for (let silent = 0; ; silent++) {
-      this.set({ phase: "listen" });
-      await this.play(task.notes);
+      this.set({ phase: "listen", names: task.tonic === undefined ? "" : task.notes.map((n) => solfa(n, task.tonic)).join(" → ") });
+      if (task.tonic !== undefined) await this.key(task.tonic, blind);
+      if (!blind) await this.play(task.notes);
       this.set({ phase: "sing" });
       const asked = this.sound.ctx.currentTime;
       const answer = await this.listen(task.notes.length);
@@ -272,6 +279,14 @@ export class HandsFreeSession {
         silent = -1;
       }
     }
+  }
+
+  /** The chord of the key, near the voice. `last`: whether singing comes next. */
+  private async key(tonic: number, last: boolean) {
+    const { home } = (this.course as Course & { kind: "notes" }).notes;
+    const low = home - 7 + degreeOf(tonic, home - 7);
+    this.sound.playChord([low, low + 4, low + 7], this.sound.ctx.currentTime + 0.05, CHORD_SEC);
+    await this.wait(CHORD_SEC + (last ? (this.opts.alone ? FADE_SEC.alone : FADE_SEC.heard) : 0.15));
   }
 
   private async play(midis: number[]) {
