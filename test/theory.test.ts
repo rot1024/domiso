@@ -49,6 +49,12 @@ describe("ドレミファソ", () => {
     expect(patternTones({ root: 9, quality: "min" }, 60, "five")).toEqual([57, 59, 60, 62, 64]);
     expect(patternTones({ root: 11, quality: "dim" }, 60, "five")).toEqual([59, 61, 62, 64, 65]);
     expect(patternTones({ root: 0, quality: "maj" }, 60, "triad")).toEqual([60, 64, 67]);
+    expect(patternLabels("down")).toEqual(["ド", "シ", "ラ", "ソ", "ファ"]);
+    expect(patternTones({ root: 0, quality: "maj" }, 60, "down")).toEqual([72, 71, 69, 67, 65]);
+    expect(patternTones({ root: 9, quality: "min" }, 60, "down")).toEqual([69, 67, 65, 64, 62]);
+    expect(patternTones({ root: 11, quality: "dim" }, 60, "down")).toEqual([71, 69, 67, 65, 64]);
+    for (const quality of ["maj", "min", "dim"] as const)
+      for (let root = 0; root < 12; root++) for (const n of patternTones({ root, quality }, 60, "down")) expect(n >= 54 && n <= 72).toBe(true);
     expect(patternLabels("five")).toEqual(["ド", "レ", "ミ", "ファ", "ソ"]);
   });
 });

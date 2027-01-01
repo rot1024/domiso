@@ -11,6 +11,7 @@ import { AID_LABELS, MODES, Trainer, type Mode, type Settings, type TrainerState
 const PATTERNS = [
   { value: "triad" as const, label: "ドミソ" },
   { value: "five" as const, label: "ドレミファソ" },
+  { value: "down" as const, label: "ドシラソファ" },
 ];
 const HOLDS = [
   { value: 500, label: "0.5秒" },

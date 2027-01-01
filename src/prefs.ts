@@ -8,7 +8,7 @@ export interface Prefs {
   tolerance: number;
   holdMs: number;
   rounds: number;
-  /** ドミソ or ドレミファソ. */
+  /** ドミソ, ドレミファソ or ドシラソファ. */
   pattern: Pattern;
   headphones: boolean;
   speech: boolean;

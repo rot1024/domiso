@@ -31,7 +31,7 @@ export interface Settings {
   holdMs: number;
   /** Number of chords per session; 0 means endless. */
   rounds: number;
-  /** ドミソ or ドレミファソ. */
+  /** ドミソ, ドレミファソ or ドシラソファ. */
   pattern: Pattern;
   speech: boolean;
   octaveFree: boolean;
@@ -330,7 +330,8 @@ export class Trainer {
     const now = this.sound.ctx.currentTime + 0.05;
     if (aid <= 2 || (aid === 4 && first)) {
       // The chord itself is always the triad, whatever is sung over it.
-      this.sound.playChord(chordTones(chord, this.settings.home), now, 1.6);
+      // With the do to start from, which may be the one above.
+      this.sound.playChord([...new Set([...chordTones(chord, this.settings.home), tones[0]])], now, 1.6);
       this.pianoUntil = now + 2.0;
       await this.wait(1.8);
     } else if (aid === 3) {
