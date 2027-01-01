@@ -1,4 +1,4 @@
-import type { Kind } from "./expression";
+import type { Expression, Kind } from "./expression";
 import type { KeySpan } from "./key";
 
 /** A semitone-quantized note of the reference melody. Times are in seconds from the start of the audio. */
@@ -82,7 +82,8 @@ export interface Song {
   contour: (number | null)[];
 }
 
-export function serializeSong(song: Song): string {
+/** `expressions`: what was found per note, for other programs; it is not read back, as it is found anew from the contour. */
+export function serializeSong(song: Song, expressions?: Expression[][]): string {
   // One note per line keeps the file readable and diffable without bloating the contour.
   const notes = song.notes.map((n) => "    " + JSON.stringify(n)).join(",\n");
   const { notes: _n, contour, tempo, lyrics, sections, ...meta } = song;
@@ -91,7 +92,8 @@ export function serializeSong(song: Song): string {
   const beats = tempo ? `,\n  "tempo": ${JSON.stringify(tempo)}` : "";
   const list = (key: string, xs: object[] | undefined) =>
     xs ? `,\n  "${key}": [\n${xs.map((x) => "    " + JSON.stringify(x)).join(",\n")}\n  ]` : "";
-  return `${head}${beats}${list("sections", sections)}${list("lyrics", lyrics)},\n  "notes": [\n${notes}\n  ],\n  "contour": ${JSON.stringify(contour)}\n}\n`;
+  const found = expressions?.flatMap((es, note) => es.map((e) => ({ note, ...e })));
+  return `${head}${beats}${list("sections", sections)}${list("lyrics", lyrics)}${list("expressions", found)},\n  "notes": [\n${notes}\n  ],\n  "contour": ${JSON.stringify(contour)}\n}\n`;
 }
 
 export function parseSong(text: string): Song {
@@ -133,6 +135,7 @@ export function parseSong(text: string): Song {
       throw new Error("解析データが壊れています");
     }
   }
+  delete d.expressions;
   return d as Song;
 }
 

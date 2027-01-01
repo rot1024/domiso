@@ -20,6 +20,7 @@ import { analyze, analyzeWithLyrics } from "../src/karaoke/analyze";
 import { encodeWav, renderMelody } from "../src/karaoke/melody";
 import { melodyToMidi } from "../src/karaoke/midi";
 import { applyGrid } from "../src/karaoke/grid";
+import { expressionsOf } from "../src/karaoke/expression";
 import { findHarmony, harmonySpans, SIDES } from "../src/karaoke/harmony";
 import { detectBeats } from "../src/karaoke/tempo";
 import { soundRange } from "../src/karaoke/trim";
@@ -225,7 +226,7 @@ function main() {
       contour: result.contour,
     };
     const jsonFile = `${title}.domiso.json`;
-    writeFileSync(join(outDir, jsonFile), serializeSong(song));
+    writeFileSync(join(outDir, jsonFile), serializeSong(song, expressionsOf(song)));
     const midiFile = `${title}.guide.mid`;
     writeFileSync(join(outDir, midiFile), melodyToMidi(result.notes, title));
     // The audio version follows the recording's tuning, so it sits right against the backing track.

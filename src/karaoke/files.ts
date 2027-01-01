@@ -1,4 +1,5 @@
 import { serializePlan, type Plan } from "./plan";
+import { expressionsOf } from "./expression";
 import { serializeSong, type Song } from "./song";
 import { serializeTake, type Take } from "./take";
 
@@ -98,7 +99,7 @@ if (typeof window !== "undefined") {
 
 export function saveSong(song: Song, at: Holder) {
   forgetUnsaved(at);
-  download(json(serializeSong(song)), `${song.title}.domiso.json`);
+  download(json(serializeSong(song, expressionsOf(song))), `${song.title}.domiso.json`);
 }
 
 export const downloadPlan = (p: Plan) => download(json(serializePlan(p)), `${p.song.title}.domiso-plan.json`);

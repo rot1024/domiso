@@ -161,3 +161,13 @@ describe("singing along with a scoop", () => {
     expect(entry((t) => (t < 0.3 ? 56 : 60))).toBe(-400);
   });
 });
+
+describe("what other programs are told", () => {
+  it("has the expressions by note, which are not read back", () => {
+    const song = songOf(one, (t) => within(t, (t) => 60 - 2 * Math.max(0, 1 - t / 0.2)));
+    const text = serializeSong(song, expressionsOf(song));
+    expect(JSON.parse(text).expressions).toEqual([{ note: 0, ...expressionsOf(song)[0][0] }]);
+    expect(parseSong(text)).toEqual(song);
+    expect(JSON.parse(serializeSong(song, [[]])).expressions).toEqual([]);
+  });
+});
