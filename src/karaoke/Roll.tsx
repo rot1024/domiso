@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef, type MouseEvent, type PointerEvent } from "react";
 import { midiName } from "../theory";
+import { atEnd, SHAPES, type Expression } from "./expression";
 import { addNote, moveEnd, moveNote, moveStart, setMidi, snap, type Sheet, type SheetNote } from "./sheet";
 import type { Song } from "./song";
 
@@ -67,6 +68,7 @@ interface Props {
   song: Song;
   sheet: Sheet;
   names: string[];
+  expressions: Expression[][];
   selected: number;
   scale: number;
   layout: Layout;
@@ -80,7 +82,7 @@ interface Props {
 }
 
 /** The notes as bars over the pitch that is sung, to be dragged into place. */
-export const Roll = memo(function Roll({ song, sheet, names, selected, scale, layout, snapping, onSelect, onPreview, onCommit, onSeek }: Props) {
+export const Roll = memo(function Roll({ song, sheet, names, expressions, selected, scale, layout, snapping, onSelect, onPreview, onCommit, onSeek }: Props) {
   const { low, high, row, y, wordsTop, height } = layout;
   const { duration, tempo } = song;
   const width = duration * scale;
@@ -213,6 +215,7 @@ export const Roll = memo(function Roll({ song, sheet, names, selected, scale, la
         <Bar key={i} index={i} start={n.start} end={n.end} midi={n.midi} lyric={n.lyric ?? ""} doubtful={!!n.doubt?.length} name={names[i]} on={i === selected} {...{ scale, row, wordsTop }} y={y(n.midi)} />
       ))}
       <path className="sung" d={sung} />
+      {sheet.notes.map((n, i) => expressions[i].length > 0 && <Marks key={i} of={expressions[i]} {...{ scale, row }} start={n.start} end={n.end} y={y(n.midi)} />)}
       {lines.map((l) => (
         <g key={l.first} className={l.line === current ? "lyric-line on" : "lyric-line"}>
           <svg x={l.start * scale} y={wordsTop + WORDS + 2} width={Math.max((l.end - l.start) * scale - 2, 2)} height={LINES - 4}>
@@ -225,6 +228,15 @@ export const Roll = memo(function Roll({ song, sheet, names, selected, scale, la
       ))}
     </svg>
   );
+});
+
+/** How a note is sung, drawn under its bar where it is heard. */
+const Marks = memo(function Marks({ of, start, end, scale, row, y }: { of: Expression[]; start: number; end: number; scale: number; row: number; y: number }) {
+  return of.map((e) => (
+    <g key={e.kind} className="expression" transform={`translate(${atEnd(e.kind) ? Math.max(start, end - 11 / scale) * scale : (start + Math.max(0, e.from ?? 0)) * scale} ${y + row / 2 + 3})`}>
+      <path d={SHAPES[e.kind]} />
+    </g>
+  ));
 });
 
 interface BarProps {

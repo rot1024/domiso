@@ -1,3 +1,4 @@
+import type { Kind } from "./expression";
 import type { KeySpan } from "./key";
 
 /** A semitone-quantized note of the reference melody. Times are in seconds from the start of the audio. */
@@ -12,6 +13,8 @@ export interface SongNote {
   lyric?: string;
   /** What may be wrong with a transcribed note, until someone has corrected it. */
   doubt?: Doubt[];
+  /** How it is sung, where that was set by hand; without it, it is found from the contour (see expressionsOf). */
+  expr?: Kind[];
 }
 
 export type Doubt = "time" | "pitch";
@@ -112,6 +115,7 @@ export function parseSong(text: string): Song {
     }
     if (n.lyric !== undefined && typeof n.lyric !== "string") throw new Error("解析データが壊れています");
     if (n.doubt !== undefined && !Array.isArray(n.doubt)) throw new Error("解析データが壊れています");
+    if (n.expr !== undefined && !(Array.isArray(n.expr) && n.expr.every((k: unknown) => typeof k === "string"))) throw new Error("解析データが壊れています");
   }
   for (const k of ["lyrics", "sections"]) {
     const list = d[k];

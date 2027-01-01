@@ -1,4 +1,5 @@
 import { drawSemitoneGrid, prepareCanvas } from "../graph";
+import { atEnd, describe, expressionsOf, LABELS, SHAPES, type Kind } from "./expression";
 import type { KaraokePlayer } from "./player";
 import { noteAt } from "./song";
 
@@ -19,6 +20,10 @@ const BAR_HEIGHT = 0.8;
  * so it's a detection blip (consonant, octave error) and a line would draw a misleading vertical stroke.
  */
 const MAX_JUMP = 2.5;
+
+const EXPRESSION = "#ff9ed2";
+const shapes = new Map<Kind, Path2D>();
+const shapeOf = (kind: Kind) => shapes.get(kind) ?? shapes.set(kind, new Path2D(SHAPES[kind])).get(kind)!;
 
 /** Scrolling karaoke view: upcoming bars flow in from the right; your voice is drawn up to "now". */
 export class KaraokeView {
@@ -76,6 +81,7 @@ export class KaraokeView {
 
     // Bars: upcoming in blue, the current one brighter, finished ones green or red by how well they went.
     const tol = this.opts.tolerance / 100;
+    const expressions = expressionsOf(p.song);
     p.notes.forEach((n, i) => {
       if (n.end < now - past || n.start > now + future) return;
       const x0 = x(n.start);
@@ -107,6 +113,34 @@ export class KaraokeView {
         g.font = `bold ${13 * dpr}px system-ui`;
         g.fillText(lyric, x0 + 2 * dpr, y(n.midi - BAR_HEIGHT / 2) + 14 * dpr);
       }
+    });
+
+    // How the original is sung, over the names; measured out for a moment when its turn has come.
+    p.notes.forEach((n, i) => {
+      if (n.end < now - past || n.start > now + future) return;
+      const [x0, x1] = [x(n.start), x(n.end)];
+      const told = n.start - 0.3 <= now && now < n.end + 1;
+      expressions[i].forEach((e, k) => {
+        const left = atEnd(e.kind) ? Math.max(x0, x1 - 12 * dpr) : x0 + Math.max(0, ((e.from ?? 0) / (n.end - n.start)) * (x1 - x0));
+        const over = y(n.midi + BAR_HEIGHT / 2) - (18 + 12 * (expressions[i].length - 1 - k)) * dpr;
+        const text = told ? describe(e) : LABELS[e.kind];
+        g.save();
+        g.translate(left, Math.max(12 * (k + 1) * dpr, over) - 8 * dpr);
+        g.scale(dpr, dpr);
+        g.font = "10px system-ui";
+        g.lineJoin = "round";
+        // A dark rim sets them off from the bars and names they may lie over.
+        g.strokeStyle = "rgba(21,23,29,0.85)";
+        g.lineWidth = 5;
+        g.stroke(shapeOf(e.kind));
+        g.lineWidth = 3;
+        g.strokeText(text, 13, 8);
+        g.strokeStyle = g.fillStyle = EXPRESSION;
+        g.lineWidth = 1.8;
+        g.stroke(shapeOf(e.kind));
+        g.fillText(text, 13, 8);
+        g.restore();
+      });
     });
 
     if (this.opts.showContour) {

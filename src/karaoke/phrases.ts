@@ -177,6 +177,8 @@ export function assess(
   tolerance: number,
   /** Note names for the problem descriptions (fixed do by default). */
   names?: string[],
+  /** From how far below the original comes up to a note itself, in cents. */
+  scooped: (i: number) => number = () => 0,
 ): PhraseAssessment[] {
   const sorted = [...points].sort((a, b) => a.t - b.t);
   return phrases.map((ph) => {
@@ -204,7 +206,8 @@ export function assess(
     const scoops = idx.filter((i, k) => {
       const f = facts[k];
       const entry = i === ph.first || notes[i].start - notes[i - 1].end >= 0.1;
-      return entry && f.onset !== null && f.onset <= -60 && f.secondHalf !== null && Math.abs(f.secondHalf) <= tolerance * 1.5;
+      const own = scooped(i);
+      return entry && f.onset !== null && f.onset <= -60 && !(own && f.onset >= -own - 50) && f.secondHalf !== null && Math.abs(f.secondHalf) <= tolerance * 1.5;
     });
     if (scoops.length) issues.push({ weight: 2, text: `入りをずり上げている（${scoops.slice(0, 3).map(name).join("・")}）` });
     const leaps = idx.filter((i, k) => i > ph.first && Math.abs(notes[i].midi - notes[i - 1].midi) >= 5 && facts[k].ratio < 0.5);

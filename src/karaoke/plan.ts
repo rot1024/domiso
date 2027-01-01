@@ -1,3 +1,4 @@
+import { expressionsOf, scoopOf } from "./expression";
 import { assess, pickWeak, segment, type Block, type Phrase } from "./phrases";
 import { parseSong, type Song } from "./song";
 
@@ -86,7 +87,8 @@ export function makePlan(
   opts: { octave: number; tolerance: number; names?: string[] },
 ): Plan {
   const { phrases, blocks } = segment(notes);
-  const assessed = assess(notes, phrases, points, opts.tolerance, opts.names);
+  const expressions = expressionsOf(song);
+  const assessed = assess(notes, phrases, points, opts.tolerance, opts.names, (i) => scoopOf(expressions[i])?.cents ?? 0);
   // Only phrases the take actually covered can be judged; a take stopped halfway says nothing about the rest.
   const times = points.map((p) => p.t);
   const from = Math.min(...times);

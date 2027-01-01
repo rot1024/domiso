@@ -1,3 +1,4 @@
+import { expressionsOf, type Kind } from "./expression";
 import type { Doubt, LyricLine, Song, SongNote } from "./song";
 import { songKey } from "./take";
 
@@ -50,10 +51,11 @@ export function songOf(song: Song, { notes, lines }: Sheet): Song {
     ...song,
     key: songKey(song),
     ...(song.lyrics ? { lyrics } : {}),
-    notes: notes.map(({ line: _, lyric, doubt, ...n }) => ({
+    notes: notes.map(({ line: _, lyric, doubt, expr, ...n }) => ({
       ...n,
       ...(lyric?.trim() ? { lyric: lyric.trim() } : {}),
       ...(doubt?.length ? { doubt } : {}),
+      ...(expr ? { expr } : {}), // also none at all, where what was found is not there
     })),
   };
 }
@@ -126,6 +128,14 @@ export const setLyric = (s: Sheet, i: number, lyric: string): Sheet => change(s,
 export const setLineText = (s: Sheet, line: number, text: string): Sheet => ({ ...s, lines: s.lines.map((l, k) => (k === line ? { ...l, text } : l)) });
 export const confirmNote = (s: Sheet, i: number): Sheet => change(s, i, { doubt: undefined });
 
+/** Says that a note is sung in some way, or not. From then on, what is set holds for this note, and not what is found. */
+export function toggleExpression(s: Sheet, i: number, song: Song, kind: Kind): Sheet {
+  const has = expressionsOf({ ...song, notes: s.notes })[i].map((e) => e.kind);
+  return change(s, i, { expr: has.includes(kind) ? has.filter((k) => k !== kind) : [...has, kind] });
+}
+/** Goes back to what is found in the recording. */
+export const findExpressions = (s: Sheet, i: number): Sheet => change(s, i, { expr: undefined });
+
 /** Kana as syllables: a small kana, っ, ん and ー can't begin one. */
 export const syllables = (text: string): string[] => text.match(/[^ゃゅょぁぃぅぇぉゎっんーャュョァィゥェォヮッン][ゃゅょぁぃぅぇぉゎっんーャュョァィゥェォヮッン]*|^.+/gu) ?? [];
 
@@ -137,8 +147,8 @@ export function splitNote(s: Sheet, i: number, at: number): Sheet {
   const [first, ...rest] = syllables(n.lyric ?? "");
   const second = rest.join("") || (n.lyric ? HOLD : undefined);
   const parts: SheetNote[] = [
-    { ...n, end: cut, lyric: first },
-    { ...n, start: cut, lyric: second, doubt: undefined },
+    { ...n, end: cut, lyric: first, expr: undefined },
+    { ...n, start: cut, lyric: second, doubt: undefined, expr: undefined },
   ];
   return { ...s, notes: [...s.notes.slice(0, i), ...parts, ...s.notes.slice(i + 1)] };
 }
@@ -152,7 +162,7 @@ export function mergeNotes(s: Sheet, i: number): Sheet {
   if (!canMerge(s, i)) return s;
   const words = [a, b].filter((n) => !held(n)).map((n) => n.lyric);
   const midi = b.end - b.start > a.end - a.start ? b.midi : a.midi;
-  const one: SheetNote = { ...a, end: b.end, midi, lyric: words.length ? words.join("") : a.lyric || b.lyric, doubt: undefined };
+  const one: SheetNote = { ...a, end: b.end, midi, lyric: words.length ? words.join("") : a.lyric || b.lyric, doubt: undefined, expr: undefined };
   return { ...s, notes: [...s.notes.slice(0, i), one, ...s.notes.slice(i + 2)] };
 }
 

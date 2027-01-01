@@ -1,3 +1,4 @@
+import { expressionsOf, scoopOf, type Expression } from "../karaoke/expression";
 import { notesDo } from "../karaoke/key";
 import { median } from "../pitch";
 import type { KaraokePlayer } from "../karaoke/player";
@@ -100,8 +101,17 @@ export const off = (m: number, target: number) => ((((m - target) * 100 + 600) %
 
 type Measured = Pick<Mark, "length" | "entry" | "settle" | "steady" | "drift" | "late">;
 
-/** Measures a note that should sound from `start` to `end`; null if it was not sung, or not listened to throughout. */
-export function measure(points: Point[], target: number, start: number, end: number, rest: boolean): Measured | null {
+/** The original comes up to a note from this far below (cents), and has arrived this long after its beginning (real seconds). */
+export interface Scoop {
+  cents: number;
+  lands: number;
+}
+
+/**
+ * Measures a note that should sound from `start` to `end`; null if it was not sung, or not listened to throughout. Coming
+ * in from below is not off where the original does it: what counts then is where the voice has come to in that time.
+ */
+export function measure(points: Point[], target: number, start: number, end: number, rest: boolean, scoop?: Scoop): Measured | null {
   if (end - start < SHORTEST - 1e-6) return null;
   const inside = points.filter((p) => p.t >= start && p.t < end);
   const voiced = inside.flatMap((p) => (p.m === null ? [] : [{ t: p.t, c: off(p.m, target) }]));
@@ -120,10 +130,15 @@ export function measure(points: Point[], target: number, start: number, end: num
   // The voice may start a little before the note. If it never paused, nothing started.
   const around = points.filter((p) => p.t >= start - REST && p.t < end);
   const began = rest && around[0].m === null ? around.find((p) => p.m !== null)?.t : undefined;
+  const first = mid(from + ENTRY_FROM, Math.min(end, from + ENTRY_TO), 2);
+  const like = scoop && first !== null && first < -ENTRY_OK && first >= -scoop.cents - ENTRY_OK;
+  const way = like ? scoop.lands : 0;
+  // A note that is over by then tells nothing about where the voice came in.
+  const entry = like ? mid(from + way + ENTRY_FROM, Math.min(end, from + way + ENTRY_TO), 2) : first;
   return {
     length: Math.round((end - from) * 1000),
-    entry: mid(from + ENTRY_FROM, Math.min(end, from + ENTRY_TO), 2),
-    settle: settled === null ? null : Math.round((settled - from) * 1000),
+    entry,
+    settle: settled === null ? null : Math.max(0, Math.round((settled - from - way) * 1000)),
     steady: mid(settled ?? from + ENTRY_TO, end, 4),
     drift: early === null || later === null ? null : later - early,
     late: began === undefined ? null : Math.round((began - start) * 1000),
@@ -220,7 +235,7 @@ export function moveTimes(points: Point[], notes: Sounding[], end: number, room 
 }
 
 /** The notes of a song sung in one stretch at one speed. Notes the transcription was unsure of tell nothing about the singer. */
-export function songMarks(song: SongNote[], targets: { midi: number }[], heard: Heard[], speed: number, dos?: number[]): Mark[] {
+export function songMarks(song: SongNote[], targets: { midi: number }[], heard: Heard[], speed: number, dos?: number[], expressions?: Expression[][]): Mark[] {
   if (!heard.length) return [];
   const points = heard.map((p) => ({ t: p.t / speed, m: p.m }));
   const [from, to] = [heard[0].t, heard[heard.length - 1].t];
@@ -243,7 +258,9 @@ export function songMarks(song: SongNote[], targets: { midi: number }[], heard: 
     const start = starts[i];
     const moved = start - n.start / speed;
     const room = song[i + 1] ? Math.max(0, (song[i + 1].start - n.end) / speed) : Infinity;
-    const at = (from: number, to: number) => measure(points.filter((p) => p.t >= from - REST && p.t < to), targets[i].midi, from, to, rest);
+    const original = expressions && scoopOf(expressions[i]);
+    const scoop = original && { cents: original.cents, lands: original.lands / speed };
+    const at = (from: number, to: number) => measure(points.filter((p) => p.t >= from - REST && p.t < to), targets[i].midi, from, to, rest, scoop);
     // The next note may begin sooner or later; before a rest, a late one may end as much later.
     const own = Math.max(n.end / speed, start + Math.min(KEPT, (n.end - n.start) / speed));
     const until = joined(i + 1) ? Math.min(starts[i + 1], own + Math.max(0, starts[i + 1] - song[i + 1].start / speed)) : Math.min(Math.max(own, n.end / speed + moved), n.end / speed + room, Math.max(n.end, to) / speed + SAMPLE);
@@ -314,7 +331,7 @@ export class SongLog {
     const { heard, speed, help, id } = this;
     const { alone, latencyMs } = this.heardBy;
     const { song, notes } = this.player;
-    const marks = alone ? songMarks(song.notes, notes, heard, speed, notesDo(song, false)) : [];
+    const marks = alone ? songMarks(song.notes, notes, heard, speed, notesDo(song, false), expressionsOf(song)) : [];
     const went = (n: SongNote) => n.start >= heard[0].t && n.end <= heard[heard.length - 1].t;
     const unjudged = alone || !heard.length ? 0 : song.notes.filter(went).length;
     if (!marks.length && !unjudged) return;

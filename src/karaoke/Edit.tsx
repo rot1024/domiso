@@ -5,6 +5,7 @@ import { go } from "../nav";
 import { usePrefs } from "../prefs";
 import type { Sound } from "../sound";
 import { midiName, midiToFreq } from "../theory";
+import { describe, expressionsOf, KINDS, LABELS, SHAPES } from "./expression";
 import { applyMix, checkingChannels, FIRST_MIX, MixChecks, openChecking } from "./checking";
 import { markUnsaved, saveSong, type AudioFiles, type Holder } from "./files";
 import { notesDo, solfa } from "./key";
@@ -92,6 +93,8 @@ export function Edit({ start }: { start: EditStart }) {
     const dos = notesDo({ ...song, notes: shown.notes }, fixedDo);
     return shown.notes.map((n, i) => solfa(n.midi, dos[i]));
   }, [song.keys, shown.notes, fixedDo]);
+  const expressions = useMemo(() => expressionsOf({ ...song, notes: shown.notes }), [song.contour, shown.notes]);
+  const expressive = expressions.filter((e) => e.length).length;
   // By the notes that count: while one is dragged, the rows stay where they are.
   const layout = useMemo(() => layoutOf(now.notes, room), [now.notes, room]);
   /** With rows as low as they get. The panels below give way to this much, as they can be scrolled. */
@@ -272,6 +275,12 @@ export function Edit({ start }: { start: EditStart }) {
     if (i >= 0) goTo(i);
   };
 
+  const nextExpression = () => {
+    const from = expressions.findIndex((e, i) => i > index && e.length);
+    const i = from >= 0 ? from : expressions.findIndex((e) => e.length);
+    if (i >= 0) goTo(i);
+  };
+
   const beeped = useRef<number | null>(null);
   const handlers = {
     onSelect: (i: number, kind: string) => {
@@ -334,6 +343,7 @@ export function Edit({ start }: { start: EditStart }) {
     else if (key === "m") merge();
     else if (key === "a") add();
     else if (key === "n") nextDoubt();
+    else if (key === "e") nextExpression();
     else if (key === "p") playNote();
     else return;
     e.preventDefault();
@@ -378,7 +388,7 @@ export function Edit({ start }: { start: EditStart }) {
         <RowNames layout={layout} lit={note?.midi ?? null} />
         <div className="roll-scroll" ref={scroller} style={{ minHeight: layout.height + BAR_ROOM }}>
           <div className="roll-inner" style={{ width: duration * scale }}>
-            <Roll {...{ song, names, scale, layout, snapping }} sheet={shown} selected={index} {...steady} />
+            <Roll {...{ song, names, expressions, scale, layout, snapping }} sheet={shown} selected={index} {...steady} />
             <div className="playhead" ref={playhead} />
           </div>
         </div>
@@ -436,6 +446,22 @@ export function Edit({ start }: { start: EditStart }) {
             {act("かなを1つ前へ送る", "この音から、行の終わりまで", () => commit(sheets.lyricsEarlier(now, index)))}
             {!!note?.doubt?.length && act("この音は合っている", "「自信なし」の印を外す", () => commit(sheets.confirmNote(now, index)))}
             {doubtful > 0 && act(`次の自信なしへ（残り${doubtful}）`, "N", nextDoubt)}
+          </div>
+          <div className="expressions" role="group" aria-label="表現">
+            <span className="muted">表現</span>
+            {KINDS.map((kind) => {
+              const e = expressions[index]?.find((x) => x.kind === kind);
+              return (
+                <button key={kind} className={e ? "selected" : ""} aria-pressed={!!e} disabled={!note} onClick={() => commit(sheets.toggleExpression(now, index, song, kind))}>
+                  <svg viewBox="-1 -1 12 10" aria-hidden>
+                    <path d={SHAPES[kind]} />
+                  </svg>
+                  {e ? describe(e) : LABELS[kind]}
+                </button>
+              );
+            })}
+            {note?.expr && act("自動に戻す", "録音から見つけた表現に戻す", () => commit(sheets.findExpressions(now, index)))}
+            {expressive > 0 && act(`次の表現へ（${expressive}音）`, "E", nextExpression)}
           </div>
           {line !== null && (
             <Field label="この行の歌詞">

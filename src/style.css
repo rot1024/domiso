@@ -1297,6 +1297,18 @@ html:has(#edit) {
   pointer-events: none;
 }
 
+/* They may lie over the next bar, which must stay within reach. */
+.roll .expression {
+  pointer-events: none;
+}
+
+.roll .expression path,
+.expressions path {
+  fill: none;
+  stroke: #ff9ed2;
+  stroke-width: 1.8;
+}
+
 .roll .word rect {
   fill: rgba(255, 255, 255, 0.07);
   cursor: text;
@@ -1346,8 +1358,15 @@ html:has(#edit) {
   pointer-events: none;
 }
 
+.expressions svg {
+  width: 14px;
+  height: 11px;
+  margin-right: 5px;
+}
+
 .edit-bar,
 .edit-actions,
+.expressions,
 .edit-fields {
   display: flex;
   flex-wrap: wrap;
@@ -1391,6 +1410,7 @@ html:has(#edit) {
 }
 
 .edit-actions button,
+.expressions button,
 .edit-fields button {
   padding: 8px 10px;
   font-size: 0.85rem;
