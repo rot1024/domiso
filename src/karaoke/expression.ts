@@ -41,6 +41,8 @@ interface Limits {
   scoop: number;
   dip: number;
   end: number;
+  /** How much of a scoop, a fall or a lift there must be: semitones times seconds off the note. */
+  much: number;
   up: number;
   down: number;
   /** The least swing of a vibrato to either side, and how many half swings it takes. */
@@ -49,9 +51,9 @@ interface Limits {
   /** ...and how long it goes on, in seconds. */
   swinging: number;
 }
-const SURE: Limits = { scoop: 0.7, dip: 0.9, end: 1, up: 0.7, down: 1, swing: 0.2, swings: 5, swinging: 0.35 };
+const SURE: Limits = { scoop: 0.7, dip: 0.9, end: 1, much: 0.08, up: 0.7, down: 1, swing: 0.2, swings: 5, swinging: 0.35 };
 /** What is enough to measure what someone says is there. */
-const TOLD: Limits = { scoop: 0.3, dip: 0.35, end: 0.35, up: 0.35, down: 0.35, swing: 0.1, swings: 3, swinging: 0 };
+const TOLD: Limits = { scoop: 0.3, dip: 0.35, end: 0.35, much: 0, up: 0.35, down: 0.35, swing: 0.1, swings: 3, swinging: 0 };
 
 /** This near, the voice is on the note, in semitones. */
 const ON = 0.35;
@@ -59,6 +61,8 @@ const ON = 0.35;
 const WAY = [0.04, 0.4];
 /** ...and may lie this far outside of the note, as notes are set to syllables or beats. */
 const OUTSIDE = 0.25;
+/** A voice that has been on the note must dip this soon, in seconds, for it to be a scoop and not a wobble. */
+const SOON = 0.18;
 /** Further than this it is another note, or the detector was an octave off. */
 const FURTHEST = 5;
 /** A voice does not glide faster than this, in semitones per second; the detector jumps. */
@@ -123,6 +127,12 @@ function around(song: Song, i: number): Around {
 /** Whether the voice may have gone this way, and the detector did not jump. */
 const glides = (x: number[], hop: number) => x.every((v, i) => !i || Math.abs(v - x[i - 1]) <= FASTEST * hop);
 
+/**
+ * How much there is of a way, in semitones times seconds. The shorter a change of pitch, the larger it must be to be heard
+ * as one: consonants and the end of the voice bend the pitch, too, but only for a moment.
+ */
+const amount = (size: number, way: number[], hop: number) => Math.abs(size) * way.filter((v) => Math.abs(v) > ON).length * hop;
+
 /** Whether the voice is on the note from here on for a moment. */
 const arrives = (x: number[], i: number) => i + 4 <= x.length && x.slice(i, i + 4).every((v) => Math.abs(v) < ON + 0.05);
 
@@ -146,6 +156,11 @@ function scoop({ whole, lead }: Around, hop: number, limits: Limits, step: numbe
   const begin = (step === null || leap) && !there ? first : low;
   const time = (reached - begin) * hop;
   if (leap && !there && time < STAY) return null;
+  // Where the voice went below the note.
+  let off = low;
+  while (off > first && whole[off - 1] < -ON) off--;
+  if (there && (off - Math.max(first, lead)) * hop > SOON) return null;
+  if (amount(deep, whole.slice(off, reached), hop) < limits.much - 1e-9) return null;
   if (deep > -least || deep < -FURTHEST || (reached - low) * hop < WAY[0] - 1e-9 || time > WAY[1] || !glides(whole.slice(low, reached + 1), hop)) return null;
   return { kind: "scoop", cents: cents(-deep), from: seconds((begin - lead) * hop), sec: seconds(time) };
 }
@@ -157,6 +172,7 @@ function ending(tail: number[], hop: number, limits: Limits): Expression | null 
   const way = back.slice(0, left + 1);
   const far = median(back.slice(0, 3));
   if (left * hop < WAY[0] - 1e-9 || left * hop > WAY[1] || Math.abs(far) < limits.end || Math.abs(far) > FURTHEST) return null;
+  if (amount(far, back.slice(0, left), hop) < limits.much - 1e-9) return null;
   // All of it on one side of the note, or it is a wobble.
   if (way.some((v) => Number.isNaN(v) || v * far < -ON * Math.abs(far)) || !glides(way, hop)) return null;
   return { kind: far < 0 ? "fall" : "lift", cents: cents(Math.abs(far)), sec: seconds(left * hop) };

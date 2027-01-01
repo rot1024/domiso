@@ -33,6 +33,16 @@ describe("expressionsOf", () => {
     expect(e.sec).toBeGreaterThan(0.12);
     expect(e.sec).toBeLessThan(0.22);
   });
+  it("does not take a moment's bend at a consonant or the end of the voice for an expression", () => {
+    expect(sung((t) => (t < 0.05 ? -1.2 * (1 - t / 0.05) : 0) + 60)).toEqual([]);
+    expect(sung((t) => (t > 0.95 ? -1.3 * ((t - 0.95) / 0.05) : 0) + 60)).toEqual([]);
+    expect(kinds(sung((t) => (t > 0.94 ? -3 * ((t - 0.94) / 0.06) : 0) + 60))).toEqual(["fall"]); // so far is heard
+  });
+  it("does not take a dip later in the note for a scoop", () => {
+    const dip = (at: number) => sung((t) => 60 - 1.3 * Math.max(0, 1 - Math.abs(t - at) / 0.1));
+    expect(kinds(dip(0.15))).toContain("scoop");
+    expect(kinds(dip(0.3))).not.toContain("scoop");
+  });
   it("measures a fall and a rise at the end", () => {
     for (const [way, kind] of [[-1, "fall"], [1, "lift"]] as const) {
       const [e, ...more] = sung((t) => 60 + way * 3 * Math.max(0, (t - 0.85) / 0.15));
