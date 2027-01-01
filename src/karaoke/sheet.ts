@@ -11,6 +11,8 @@ export interface SheetNote extends SongNote {
 export interface Sheet {
   notes: SheetNote[];
   lines: LyricLine[];
+  /** The pitch of the voice, where lyrics were placed anew and it was listened to again. */
+  contour?: Song["contour"];
 }
 export type Beats = Song["tempo"];
 
@@ -39,7 +41,7 @@ export function sheetOf(song: Song): Sheet {
 }
 
 /** The song with the corrected notes. Lines go as far as their notes do. */
-export function songOf(song: Song, { notes, lines }: Sheet): Song {
+export function songOf(song: Song, { notes, lines, contour }: Sheet): Song {
   const timed = lines.map((l, k) => {
     const own = notes.filter((n) => n.line === k);
     return own.length ? { ...l, start: own[0].start, end: own[own.length - 1].end } : null;
@@ -50,7 +52,8 @@ export function songOf(song: Song, { notes, lines }: Sheet): Song {
   return {
     ...song,
     key: songKey(song),
-    ...(song.lyrics ? { lyrics } : {}),
+    ...(song.lyrics || lines.length ? { lyrics } : {}),
+    ...(contour ? { contour } : {}),
     notes: notes.map(({ line: _, lyric, doubt, expr, harmony, ...n }) => ({
       ...n,
       ...(lyric?.trim() ? { lyric: lyric.trim() } : {}),
@@ -154,6 +157,60 @@ export const withHarmony = (s: Sheet, found: SongNote[]): Sheet =>
 /** Whether what was found in the recording for some notes holds for others too. */
 export const sameTimes = (a: SheetNote[], b: SheetNote[]) =>
   a === b || (a.length === b.length && a.every((n, i) => n.start === b[i].start && n.end === b[i].end && n.midi === b[i].midi));
+
+/** The lines from `first` to `last` with the time they can be sung in: up to the notes before and after them. */
+export interface Stretch {
+  first: number;
+  last: number;
+  /** Their notes, as a range of indexes without its end. */
+  notes: [number, number];
+  start: number;
+  end: number;
+}
+
+/** Where some lines are. Without any lines (`last` before `first`), it is the whole song. */
+export function stretchOf({ notes, lines }: Sheet, first: number, last: number, duration: number): Stretch {
+  if (last < first) return { first, last, notes: [0, notes.length], start: 0, end: duration };
+  const own = (n: SheetNote) => n.line >= first && n.line <= last;
+  let a = notes.findIndex(own);
+  let b = notes.reduce((last, n, i) => (own(n) ? i + 1 : last), 0);
+  if (a < 0) {
+    // Their notes are all gone: between those that are around the place.
+    const after = notes.findIndex((n) => n.start >= lines[first].start);
+    a = b = after < 0 ? notes.length : after;
+  }
+  return { first, last, notes: [a, b], start: notes[a - 1]?.end ?? 0, end: notes[b]?.start ?? duration };
+}
+
+/** The kana that lines are sung with, as they can be placed again. */
+export const kanaOf = ({ notes }: Sheet, line: number): string =>
+  notes.flatMap((n) => (n.line === line && !held(n) ? [n.lyric!.trim()] : [])).join("");
+
+/** Lyrics placed anew (see analyzePart) instead of the lines of a stretch. What was set by hand for notes that are still there stays with them. */
+export function refitted(s: Sheet, at: Stretch, made: { notes: SongNote[]; lines: LyricLine[]; contour: Song["contour"] }, song: Song): Sheet {
+  const [a, b] = at.notes;
+  const old = s.notes.slice(a, b);
+  const shared = (x: SongNote, y: SongNote) => Math.min(x.end, y.end) - Math.max(x.start, y.start);
+  const notes = made.notes.flatMap((n): SheetNote[] => {
+    const [start, end] = [n.start, n.end].map((t) => ms(clamp(t, at.start, at.end)));
+    if (end <= start) return [];
+    const was = old.reduce<SheetNote | null>((best, o) => (shared(o, n) > Math.max(0, best ? shared(best, n) : 0) ? o : best), null);
+    const same = was && was.midi === n.midi && shared(was, n) > Math.max(was.end - was.start, n.end - n.start) / 2;
+    const line = made.lines.findIndex((l) => n.start >= l.start - 0.002 && n.start < l.end);
+    return [{ ...n, start, end, line: line < 0 ? NO_LINE : at.first + line, ...(was?.harmony ? { harmony: was.harmony } : {}), ...(same && was.expr ? { expr: was.expr } : {}) }];
+  });
+  const further = made.lines.length - (at.last - at.first + 1);
+  const contour = [...song.contour];
+  const from = firstFrame(at, song);
+  made.contour.forEach((m, i) => from + i < contour.length && (contour[from + i] = m));
+  return {
+    notes: [...s.notes.slice(0, a), ...notes, ...s.notes.slice(b).map((n) => (n.line > at.last ? { ...n, line: n.line + further } : n))],
+    lines: [...s.lines.slice(0, at.first), ...made.lines, ...s.lines.slice(at.last + 1)],
+    contour,
+  };
+}
+/** The first frame of the contour that is wholly within a stretch. */
+export const firstFrame = ({ start }: Stretch, { hop }: Song) => Math.ceil(start / hop - 1e-6);
 
 /** Kana as syllables: a small kana, っ, ん and ー can't begin one. */
 export const syllables = (text: string): string[] => text.match(/[^ゃゅょぁぃぅぇぉゎっんーャュョァィゥェォヮッン][ゃゅょぁぃぅぇぉゎっんーャュョァィゥェォヮッン]*|^.+/gu) ?? [];

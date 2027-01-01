@@ -134,4 +134,66 @@ describe("sheet", () => {
   it("does not join notes of two lines", () => {
     expect(sh.mergeNotes(s, 2)).toBe(s);
   });
+
+  describe("placing lyrics anew", () => {
+    const made = {
+      lines: [{ start: 1, end: 2, text: "火" }, { start: 2, end: 2.4, text: "木" }],
+      notes: [
+        { start: 1, end: 1.5, midi: 60, lyric: "ひ" },
+        { start: 1.5, end: 2, midi: 61, lyric: "ー" },
+        { start: 2, end: 2.4, midi: 65, lyric: "き" },
+      ],
+      contour: [70, 71],
+    };
+
+    it("has the time up to the notes around the lines", () => {
+      expect(sh.stretchOf(s, 0, 0, 10)).toMatchObject({ notes: [0, 3], start: 0, end: 4 });
+      expect(sh.stretchOf(s, 1, 1, 10)).toMatchObject({ notes: [3, 5], start: 2.5, end: 10 });
+      const none = { ...s, notes: s.notes.filter((n) => n.line !== 1) };
+      expect(sh.stretchOf(none, 1, 1, 10)).toMatchObject({ notes: [3, 3], start: 2.5, end: 10 });
+    });
+
+    it("leaves notes of no line that lie outside alone", () => {
+      const { sheet } = sh.addNote(s, 8.5, 9, 60, 10);
+      expect(sheet.notes[5].line).toBe(sh.NO_LINE);
+      expect(sh.stretchOf(sheet, 1, 1, 10)).toMatchObject({ notes: [3, 5], end: 8.5 });
+    });
+
+    it("reads the kana without what only holds a syllable", () => {
+      expect([sh.kanaOf(s, 0), sh.kanaOf(s, 1)]).toEqual(["かき", "くけ"]);
+    });
+
+    it("replaces the lines, and moves the later ones on", () => {
+      const out = sh.refitted(s, sh.stretchOf(s, 0, 0, 10), made, song);
+      expect(words(out)).toBe("ひ|ー|き|く|け");
+      expect(out.notes.map((n) => n.line)).toEqual([0, 0, 1, 2, 2]);
+      const now = sh.songOf(song, out);
+      expect(now.lyrics!.map((l) => l.text)).toEqual(["火", "木", "毛"]);
+      expect(now.contour.slice(0, 3)).toEqual([70, 71, 60.2]);
+      expect(sh.songOf(song, sh.undone(sh.edited(sh.historyOf(s), out)).now).contour).toBe(song.contour);
+    });
+
+    it("keeps the harmony, and expressions of notes that are still there", () => {
+      const set: sh.Sheet = { ...s, notes: s.notes.map((n, i) => (i < 2 ? { ...n, harmony: "above" as const, expr: ["fall" as const] } : n)) };
+      const out = sh.refitted(set, sh.stretchOf(set, 0, 0, 10), made, song);
+      expect(out.notes.slice(0, 3).map((n) => [n.harmony, n.expr])).toEqual([["above", ["fall"]], ["above", undefined], [undefined, undefined]]);
+    });
+
+    it("makes fewer lines of some in the middle, and keeps within their time", () => {
+      const more = sh.sheetOf({ ...song, lyrics: [{ start: 1, end: 1.5, text: "か" }, { start: 1.5, end: 2, text: "き" }, { start: 2, end: 2.5, text: "あ" }, { start: 4, end: 6, text: "毛" }] });
+      const one = { lines: [{ start: 1.4996, end: 2.5004, text: "木" }], notes: [{ start: 1.4996, end: 2.5004, midi: 60, lyric: "き" }], contour: [] };
+      const out = sh.refitted(more, sh.stretchOf(more, 1, 2, 10), one, song);
+      expect(out.lines.map((l) => l.text)).toEqual(["か", "木", "毛"]);
+      expect(out.notes.map((n) => n.line)).toEqual([0, 1, 2, 2]);
+      expect(times(out)[1]).toEqual([1.5, 2.5]);
+    });
+
+    it("gives lyrics to a song that has none", () => {
+      const bare = { ...song, lyrics: undefined };
+      const b = sh.sheetOf(bare);
+      const out = sh.refitted(b, sh.stretchOf(b, 0, -1, 10), made, bare);
+      expect(words(out)).toBe("ひ|ー|き");
+      expect(sh.songOf(bare, out).lyrics!.map((l) => l.text)).toEqual(["火", "木"]);
+    });
+  });
 });

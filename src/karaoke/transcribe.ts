@@ -1,8 +1,11 @@
 import { morae, type Heard } from "./align-lyrics";
-import { analyzeInWorker, decodeForAnalysis } from "./load";
+import { ANALYSIS_RATE, analyzeInWorker, decodeForAnalysis, fitInWorker } from "./load";
+import { HOP } from "./analyze";
+import { voiceOffset } from "./files";
 import { findModel, hearPhonemes, PHONEME_RATE } from "./phonemes";
 import { openDictionary, readLines, unread } from "./reading";
-import { withDoubts, type Song } from "./song";
+import { firstFrame, type Stretch } from "./sheet";
+import { withDoubts, type LyricLine, type Song, type SongNote } from "./song";
 
 // Makes notes (and places lyrics) from vocals that are already separated.
 
@@ -53,7 +56,7 @@ export async function readingFor(text: string[], { status, signal }: Task, befor
   const kana = readLines(tokenizer, text).map((line, i) => {
     // A line sung more than once may be read in different ways: its own place comes first.
     const same = before.text[i] === text[i] ? i : before.text.indexOf(text[i]);
-    return before.kana[same] ?? line;
+    return before.kana[same] || line;
   });
   return { text, kana };
 }
@@ -84,8 +87,10 @@ export async function lyricsToPlace(lyrics: string, reading: string, paired: Sun
   return sung;
 }
 
+const uneven = (text: string[], kana: string[]) => `歌詞は ${text.length} 行、読みは ${kana.length} 行です。行の数をそろえてください`;
+
 function checkReading({ text, kana }: Sung) {
-  if (kana.length !== text.length) throw new Error(`歌詞は ${text.length} 行、読みは ${kana.length} 行です。行の数をそろえてください`);
+  if (kana.length !== text.length) throw new Error(uneven(text, kana));
   kana.forEach((line, i) => {
     const left = unread(line);
     if (left.length) throw new Error(`読みの ${i + 1} 行目の「${left.join("」「")}」を、聞こえるとおりのかなに直してください`);
@@ -135,4 +140,71 @@ export async function transcribe({ voice, inst }: { voice: File; inst: File | nu
     notes: withDoubts(made.notes, made.doubts),
     contour: made.contour,
   };
+}
+
+const rowsOf = (text: string) => text.split(/\r?\n/).map((l) => l.trim());
+/** The rows of a reading that are for the lines of the lyrics, of which the empty ones are left out (`written` has them all). */
+function rowsFor(text: string[], rows: string[], written: string[]): string[] {
+  const kana = [...rows];
+  while (kana.length > text.length && !kana[kana.length - 1]) kana.pop();
+  if (kana.length === text.length || !kana.some(Boolean)) return kana;
+  const filled = kana.filter(Boolean);
+  if (filled.length === text.length) return filled;
+  const beside = rows.filter((_, i) => lyricLines(written[i] ?? "").length);
+  if (beside.length === text.length && rows.every((r, i) => !r || lyricLines(written[i] ?? "").length)) return beside;
+  throw new Error(uneven(text, kana));
+}
+const sameLines = (a: string[], b: string[]) => a.join("\n") === b.join("\n");
+
+/**
+ * The lyrics of a part with their reading, like lyricsToPlace. Lines whose reading is left empty get one from the
+ * dictionary, and so do those whose lyrics were changed while the reading was left as it was.
+ */
+export async function partToPlace(lyrics: string, reading: string, paired: Sung, task: Task): Promise<Sung> {
+  const text = lyricLines(lyrics);
+  if (!text.length) throw new Error("歌詞を入れてください");
+  await findModel(task.signal);
+  const rows = rowsOf(reading);
+  const asBefore = sameLines(rows, paired.kana);
+  const kana = asBefore ? rows : rowsFor(text, rows, rowsOf(lyrics));
+  const known = asBefore ? paired : { text, kana };
+  if (sameLines(known.text, text) && known.kana.length === text.length && known.kana.every(Boolean)) return { text, kana };
+  return readingFor(text, task, known);
+}
+
+/** What was heard last, as the reading is often corrected after the first try. */
+let heardPart: { voice: Blob; start: number; end: number; heard: Heard } | null = null;
+/** Of what the model hears, in seconds. */
+const STEP = 0.02;
+/** Seconds of the song around a part that the model hears along with it. */
+const AROUND = 1;
+
+/** Places lyrics in a part of a song, whose notes are left as they are. */
+export async function fitPart(song: Song, voice: Blob, at: Stretch, lyrics: Sung, { status, signal }: Task): Promise<{ notes: SongNote[]; lines: LyricLine[]; contour: Song["contour"] }> {
+  checkReading(lyrics);
+  if (Math.abs(song.hop - Math.round(ANALYSIS_RATE * HOP) / ANALYSIS_RATE) > 1e-7) throw new Error("この解析データは形式が違うので、当てはめ直せません");
+  const first = firstFrame(at, song);
+  const frames = Math.floor(Math.min(at.end, song.duration) / song.hop + 1e-6) - first;
+  if (frames <= 0) throw new Error("前後の音符とのあいだに、歌詞を入れるすき間がありません。前後の行も含めてください");
+  const [start, end] = [first * song.hop, (first + frames) * song.hop];
+  status("音声を読み込み中…");
+  const data = await orAbort(voice.arrayBuffer(), signal);
+  const heard =
+    heardPart?.voice === voice && heardPart.start === start && heardPart.end === end
+      ? heardPart.heard
+      : await (async () => {
+          const { samples } = await orAbort(decodeForAnalysis(data, PHONEME_RATE), signal);
+          const skip = Math.floor(Math.min(AROUND, start) / STEP);
+          const from = Math.round((voiceOffset(song) + start - skip * STEP) * PHONEME_RATE);
+          const around = await hearPhonemes(samples.slice(from, from + Math.ceil((skip * STEP + end - start + AROUND) * PHONEME_RATE)), status, signal);
+          const width = around.names.length;
+          return { ...around, likely: around.likely.slice(skip * width, (skip + Math.ceil((end - start) / STEP)) * width) };
+        })();
+  heardPart = { voice, start, end, heard };
+  const { samples } = await orAbort(decodeForAnalysis(data), signal);
+  signal.throwIfAborted();
+  const job = fitInWorker(samples.slice(Math.round(voiceOffset(song) * ANALYSIS_RATE)), { lyrics, heard, first, frames, offsetCents: song.offsetCents }, (r) => status(`音程を解析中… ${Math.round(r * 100)}%`));
+  signal.addEventListener("abort", job.cancel, { once: true });
+  const { notes, lines, contour, doubts } = await job.promise;
+  return { notes: withDoubts(notes, doubts), lines, contour };
 }

@@ -36,7 +36,7 @@ let wakeLock: WakeLockSentinel | null = null;
 const awakeFor = new Set<string>();
 
 /** Keeps the screen on while practicing; the mic and audio stop when the phone locks. */
-export function keepAwake(on: boolean, why: "sound" | "transcribing" = "sound") {
+export function keepAwake(on: boolean, why: "sound" | "transcribing" | "refitting" = "sound") {
   if (on) awakeFor.add(why);
   else awakeFor.delete(why);
   if (on) void acquire();

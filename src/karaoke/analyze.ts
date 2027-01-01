@@ -103,6 +103,35 @@ export function analyzeWithLyrics(
   return { contour, hop, offsetCents, notes: draft.notes, lines: draft.lines, doubts: draft.doubts };
 }
 
+/** A part of a song, in frames of its contour, that is to get other lyrics. */
+export interface Part {
+  lyrics: Lyrics;
+  /** What was heard from the beginning of the part on. */
+  heard: Heard;
+  first: number;
+  frames: number;
+  /** Of the whole song, which a few lines would not tell as well. */
+  offsetCents: number;
+}
+export type Fitted = Pick<Analysis, "contour" | "notes"> & Pick<ReturnType<typeof analyzeWithLyrics>, "lines" | "doubts">;
+
+/** Like analyzeWithLyrics, for a part of the song alone. `samples` are all of it, and times count from its beginning. */
+export function analyzePart(samples: Float32Array, sampleRate: number, { lyrics, heard, first, frames, offsetCents }: Part, { onProgress }: Options = {}): Fitted {
+  const hopSamples = Math.round(sampleRate * HOP);
+  const hop = hopSamples / sampleRate;
+  // With a little of what is around it, as the pitch at the very edge is hard to tell.
+  const before = Math.min(first, 50);
+  const near = trackPitch(samples.subarray((first - before) * hopSamples, (first + frames + 50) * hopSamples), sampleRate, hopSamples, onProgress, samples);
+  const raw = Array.from({ length: frames }, (_, i) => near[before + i] ?? null);
+  if (raw.every((m) => m === null)) throw new Error("この範囲には声が見つかりませんでした");
+  // In relation to the whole song, as when all of it was transcribed.
+  const level = levelDb(samples, sampleRate, hopSamples, Math.max(first + frames, Math.floor(samples.length / hopSamples))).slice(first, first + frames);
+  const flat = raw.map((m) => (m === null ? null : m - offsetCents / 100));
+  const draft = draftNotes(flat, level, hop, lyrics, heard, USUAL_BELOW);
+  const at = <T extends { start: number; end: number }>(x: T): T => ({ ...x, start: x.start + first * hop, end: x.end + first * hop });
+  return { contour: raw.map((m, i) => (draft.singing[i] ? round2(m) : null)), notes: draft.notes.map(at), lines: draft.lines.map(at), doubts: draft.doubts };
+}
+
 const round2 = (m: number | null) => (m === null ? null : Math.round(m * 100) / 100);
 
 function track(samples: Float32Array, sampleRate: number, { onProgress }: Options) {

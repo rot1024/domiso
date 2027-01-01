@@ -1511,6 +1511,32 @@ html:has(#edit) {
   font-size: 0.85rem;
 }
 
+.refit {
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.refit > p {
+  margin: 0;
+}
+
+.refit .lyrics-in {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 8px 12px;
+}
+
+.refit label span {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.refit textarea {
+  font-size: 1rem; /* smaller, and iOS would zoom in on it */
+}
+
 .field {
   display: flex;
   align-items: center;

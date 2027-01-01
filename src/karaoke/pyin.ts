@@ -30,15 +30,17 @@ const OCTAVE_WINDOW_SEC = 0.064;
 /**
  * Pitch (MIDI) of a voice every `hopSamples`, null where there is none. Value i is at i × hopSamples.
  * Made for about 22050 Hz: two periods of the lowest pitch must fit FRAME samples.
+ * `whole`: what the samples are a part of, if they are. A few seconds alone do not tell the range of the voice.
  */
 export function trackPitch(
   samples: Float32Array,
   sampleRate: number,
   hopSamples: number,
   onProgress?: (ratio: number) => void,
+  whole = samples,
 ): (number | null)[] {
   const frames = Math.floor(samples.length / hopSamples);
-  const range = voiceRange(samples, sampleRate);
+  const range = voiceRange(whole, sampleRate);
   if (!range || !frames) return new Array(frames).fill(null);
   const [low, high] = range;
   const minLag = Math.max(2, Math.floor(sampleRate / high));

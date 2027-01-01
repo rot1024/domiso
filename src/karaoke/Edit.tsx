@@ -17,6 +17,7 @@ import type { KaraokePlayer } from "./player";
 import { layoutOf, Roll, RowNames } from "./Roll";
 import * as sheets from "./sheet";
 import type { Sheet } from "./sheet";
+import { Refit } from "./Refit";
 import { noteAt, type Song } from "./song";
 
 interface Request {
@@ -290,6 +291,21 @@ export function Edit({ start }: { start: EditStart }) {
     if (s) goTo(s.first);
   };
   const voice = files.get(song.vocalsFile ?? song.audioName);
+  const [refitting, setRefitting] = useState(false);
+  /** Takes over lyrics placed anew, unless the notes have changed since `base`. */
+  const refit = async (base: Sheet, make: (song: Song) => Sheet, signal: AbortSignal): Promise<boolean> => {
+    while (held.current) await new Promise((r) => setTimeout(r, 50)); // see findHarmonies
+    if (signal.aborted || latestNow.current !== base) return false;
+    const next = make(live.current.song);
+    commit(next);
+    const i = next.notes.findIndex((n, k) => n !== base.notes[k]);
+    if (i >= 0) {
+      setSelected(i);
+      if (player && !player.isPlaying) player.seek(next.notes[i].start);
+      live.current.reveal(next.notes[i].start, true);
+    }
+    return true;
+  };
   /** How far the search for harmony is, while it runs. */
   const [searching, setSearching] = useState<number | null>(null);
   /** What came of it. */
@@ -429,6 +445,8 @@ export function Edit({ start }: { start: EditStart }) {
     go({ id: back });
   };
   const line = note && note.line !== sheets.NO_LINE ? note.line : null;
+  /** For a note that belongs to none, the line sung last before it; null where there are no lines at all. */
+  const nearLine = line ?? (now.lines.length ? Math.max(0, now.lines.filter((l) => l.start <= (note?.start ?? player?.position ?? 0)).length - 1) : null);
   const act = (label: string, hint: string, f: () => void, off = !note) => (
     <button title={hint} disabled={off} onClick={f}>
       {label}
@@ -542,10 +560,19 @@ export function Edit({ start }: { start: EditStart }) {
             {!!note?.doubt?.length && act("この音は合っている", "「自信なし」の印を外す", () => commit(sheets.confirmNote(now, index)))}
             {doubtful > 0 && act(`次の自信なしへ（残り${doubtful}）`, "N", nextDoubt)}
           </div>
-          {line !== null && (
+          {line !== null && !refitting && (
             <Field label="この行の歌詞">
               <input value={shown.lines[line].text} onChange={(e) => commit(sheets.setLineText(now, line, e.target.value), `line ${line}`)} />
             </Field>
+          )}
+          {refitting && voice ? (
+            <Refit {...{ song, voice }} sheet={now} line={nearLine} onFit={refit} onClose={() => setRefitting(false)} />
+          ) : (
+            voice && (
+              <div className="edit-actions">
+                {act(now.lines.length ? "歌詞を当てはめ直す" : "歌詞を当てはめる", now.lines.length ? "お手本の声を聞き直して、この行の音符とかなを作り直す。ほかの行はそのまま" : "お手本の声を聞き直して、曲全体の音符とかなを作り直す", () => setRefitting(true), false)}
+              </div>
+            )
           )}
           <p className="hint">
             バーを上下にドラッグすると音程、左右で時刻、端で長さが変わります。空いた所を押すと、そこから再生します。

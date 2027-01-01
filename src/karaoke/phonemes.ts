@@ -134,6 +134,6 @@ export async function findModel(signal: AbortSignal): Promise<ModelInfo> {
   if (!res || res.status >= 500) throw new Error("音素のモデルを確かめられませんでした。通信の状態を見て、もう一度試してください");
   // The dev server answers with the page itself where there is no file.
   const info = res.ok ? await res.json().catch(() => null) : null;
-  if (!info?.file) throw new Error("音素のモデルがこのサイトに置かれていないので、歌詞は付けられません。歌詞を空にすると、音符だけを作れます");
+  if (!info?.file) throw new Error("音素のモデルがこのサイトに置かれていないので、歌詞は付けられません。歌詞なしの採譜だけができます");
   return info;
 }

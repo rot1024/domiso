@@ -1,4 +1,4 @@
-import type { Analysis, analyzeWithLyrics } from "./analyze";
+import type { Analysis, analyzeWithLyrics, Fitted, Part } from "./analyze";
 import type { AnalysisRequest } from "./analyze.worker";
 import type { HarmonyRequest } from "./harmony.worker";
 import type { SongNote } from "./song";
@@ -40,6 +40,12 @@ export function analyzeInWorker(
 export function pitchInWorker(samples: Float32Array, onProgress: (ratio: number) => void): Job<Pick<Analysis, "contour" | "hop">> {
   const worker = new Worker(new URL("./analyze.worker.ts", import.meta.url), { type: "module" });
   return follow(worker, { samples, sampleRate: ANALYSIS_RATE, pitchOnly: true } satisfies AnalysisRequest, samples, onProgress);
+}
+
+/** Places lyrics in a part of a song, as analyzePart does. `samples` are given away here too. */
+export function fitInWorker(samples: Float32Array, part: Part, onProgress: (ratio: number) => void): Job<Fitted> {
+  const worker = new Worker(new URL("./analyze.worker.ts", import.meta.url), { type: "module" });
+  return follow(worker, { samples, sampleRate: ANALYSIS_RATE, part } satisfies AnalysisRequest, samples, onProgress);
 }
 
 /** Finds the harmony of a song in its voice, as findHarmony does, which gives the notes anew. `samples` are given away here too. */

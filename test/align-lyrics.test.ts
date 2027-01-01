@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyzeWithLyrics } from "../src/karaoke/analyze";
+import { analyzePart, analyzeWithLyrics } from "../src/karaoke/analyze";
 import { draftNotes, keepApart, morae, phones, placeMorae, syllableEnds, type Heard } from "../src/karaoke/align-lyrics";
 
 const NAMES = ["PAD", "a", "i", "k", "cl", "N", "pau"];
@@ -106,6 +106,21 @@ describe("analyzeWithLyrics", () => {
     expect(r.notes.map((n) => [n.lyric, n.midi])).toEqual([["あ", 60], ["い", 64]]);
     [0.5, 2].forEach((t, i) => expect(r.notes[i].start).toBeCloseTo(t, 1));
     expect(r.lines[0].end).toBeCloseTo(3.5, 1);
+  });
+
+  it("finds the same in a part of the song alone", () => {
+    const x = voice(4, (t) => (t < 0.5 || t > 3.5 ? 0 : t < 2 ? 261.63 : 329.63));
+    const whole = analyzeWithLyrics(x, SR, { text: ["愛"], kana: ["あい"] }, heard);
+    const first = Math.round(1.8 / whole.hop);
+    const rest = { ...heard, likely: heard.likely.slice(90 * NAMES.length) };
+    const part = analyzePart(x, SR, { lyrics: { text: ["愛"], kana: ["い"] }, heard: rest, first, frames: whole.contour.length - first, offsetCents: whole.offsetCents });
+    const [, i] = whole.notes;
+    expect(part.notes).toHaveLength(1);
+    expect(part.notes[0]).toMatchObject({ lyric: "い", midi: 64 });
+    expect(part.notes[0].start).toBeCloseTo(i.start, 1);
+    expect(part.notes[0].end).toBeCloseTo(i.end, 1);
+    const at = Math.round(3 / whole.hop);
+    expect(part.contour[at - first]).toBeCloseTo(whole.contour[at]!, 1);
   });
 
   it("refuses a recording without a voice", () => {
