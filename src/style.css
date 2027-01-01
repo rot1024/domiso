@@ -102,6 +102,11 @@ button.selected {
   font-size: 0.9rem;
 }
 
+.seg button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .modes {
   display: grid;
   /* minmax(0, …) keeps long descriptions from widening a column past the screen. */
@@ -642,8 +647,87 @@ button.replay {
 
 /* Correcting notes by hand */
 
+/* As high as the window (a phone's keyboard lies over it, and the browser moves the view to the field): the picture takes what the rest leaves, and only the panels below scroll, if they must. */
 #edit {
+  position: fixed;
+  inset: 0;
+  height: 100dvh;
   max-width: none;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  overflow: hidden;
+}
+
+html:has(#edit) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
+#edit > * {
+  flex: none;
+}
+
+/* At least with its rows as low as they get, unless that leaves no room for the panels. */
+#edit > .roll-box {
+  --rest: 370px;
+  flex: 1 1 0;
+  min-height: min(var(--least), 52dvh, max(150px, 100dvh - var(--rest)));
+}
+
+#edit > .edit-panels {
+  /* The same height whatever note is chosen, or the picture would change its size under the pointer. */
+  flex: 0 1 38dvh;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* Too low for everything at once, such as a phone on its side: only here the screen scrolls. */
+@media (max-height: 479px) {
+  #edit {
+    overflow-y: auto;
+  }
+  #edit > .roll-box {
+    flex: none;
+    height: max(200px, 70dvh);
+  }
+  #edit > .edit-panels {
+    flex: none;
+    overflow-y: visible;
+  }
+}
+
+@media (min-width: 760px) and (min-height: 480px) {
+  #edit > .roll-box {
+    --rest: 290px;
+  }
+  #edit > .edit-panels {
+    flex-basis: min(38dvh, 270px);
+  }
+}
+
+.edit-panels section {
+  margin: 0 0 8px;
+}
+
+.edit-panels h2 {
+  margin: 8px 0 6px;
+}
+
+.edit-panels .hint {
+  margin: 8px 0 0;
+}
+
+.edit-panels .toggles {
+  margin-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+.edit-panels .toggles label {
+  padding: 4px 0;
 }
 
 .edit-head {
@@ -747,7 +831,7 @@ button.replay {
   display: flex;
   border: 1px solid var(--border);
   border-radius: 6px;
-  overflow: hidden;
+  overflow: hidden auto; /* up and down only where a wide range has no room in a low window */
   background: var(--panel);
 }
 
@@ -785,7 +869,6 @@ button.replay {
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
-  padding-bottom: 14px; /* for a scroll bar that lies over the picture */
 }
 
 .roll-inner {
@@ -999,6 +1082,24 @@ button.replay {
 
 .edit-fields .field input {
   width: 7em;
+}
+
+/* On a phone: what plays and zooms in one row, what is ticked in the next. */
+@media (max-width: 759px) {
+  .edit-bar .gap {
+    flex: 1 0 100%;
+    order: 1;
+  }
+  .edit-bar > label,
+  .edit-bar > .time {
+    order: 2;
+  }
+  .edit-bar {
+    gap: 6px;
+  }
+  .edit-bar .play {
+    flex: 1;
+  }
 }
 
 @media (min-width: 760px) {

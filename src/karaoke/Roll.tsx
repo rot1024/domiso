@@ -7,7 +7,7 @@ import type { Song } from "./song";
 const RULER = 18;
 const WORDS = 26;
 const LINES = 24;
-const ROWS = [9, 20]; // the least and the most height of a semitone
+const ROWS = [9, 30]; // the least and the most height of a semitone
 /** Neighbouring points of the sung pitch further apart than this (semitones) are not joined. */
 const MAX_JUMP = 2.5;
 
@@ -24,7 +24,7 @@ export interface Layout {
 export function layoutOf(notes: SheetNote[], room: number): Layout {
   const pitches = notes.map((n) => n.midi);
   const [low, high] = pitches.length ? [Math.min(...pitches) - 3, Math.max(...pitches) + 3] : [55, 76];
-  const row = Math.max(ROWS[0], Math.min(ROWS[1], Math.floor((room - RULER - WORDS - LINES) / (high - low + 1))));
+  const row = Math.max(ROWS[0], Math.min(ROWS[1], (room - RULER - WORDS - LINES - 4) / (high - low + 1)));
   const wordsTop = RULER + (high - low + 1) * row + 4;
   return { low, high, row, wordsTop, height: wordsTop + WORDS + LINES, y: (midi) => RULER + (high - midi + 0.5) * row };
 }

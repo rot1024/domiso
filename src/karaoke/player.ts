@@ -80,6 +80,8 @@ const SOLFA_GAIN = 0.9;
 
 export interface PlayerOptions {
   play: Playback;
+  /** Builds the backing and the voice next to the original too, for setMix to choose between them. */
+  every?: boolean;
   /** Shift of the reference melody in octaves (e.g. -1 to sing a female part an octave down). */
   octave: number;
   tolerance: number;
@@ -166,8 +168,9 @@ export class KaraokePlayer {
     const { play } = opts;
     // The original already contains backing and voice, so it replaces them.
     const originalOn = play.original && !!tracks.original;
-    const instOn = play.inst && !!tracks.inst && !originalOn;
-    const voiceOn = play.voice && !!tracks.voice && !originalOn;
+    const replaced = originalOn && !opts.every;
+    const instOn = play.inst && !!tracks.inst && !replaced;
+    const voiceOn = play.voice && !!tracks.voice && !replaced;
     const split = !!play.split;
     if (originalOn) this.addTrack("original", tracks.original!, 0, 1, split ? 1 : 0);
     if (instOn) this.addTrack("inst", tracks.inst!, 0, 1);
@@ -241,15 +244,16 @@ export class KaraokePlayer {
   }
 
   /**
-   * Turns backing, reference voice and guide melody on or off without rebuilding: the tracks keep
+   * Turns the original, backing, reference voice and guide melody on or off without rebuilding: the tracks keep
    * running (muted), so playback can start again without a tap on iOS. Only tracks the player was
-   * built with can be turned on.
+   * built with can be turned on. `fullVoice` keeps the voice as loud as it is in the song, next to the backing.
    */
-  setMix(mix: { voice: boolean; inst: boolean; melody: boolean; solfa?: boolean }) {
+  setMix(mix: { voice: boolean; inst: boolean; melody: boolean; solfa?: boolean; original?: boolean; fullVoice?: boolean }) {
     const instOn = mix.inst && this.active.some((t) => t.kind === "inst");
     for (const t of this.active) {
+      if (t.kind === "original") t.base = mix.original ? 1 : 0;
       if (t.kind === "inst") t.base = mix.inst ? 1 : 0;
-      if (t.kind === "voice") t.base = mix.voice ? (instOn ? VOICE_GAIN_UNDER_INST : 1) : 0;
+      if (t.kind === "voice") t.base = mix.voice ? (instOn && !mix.fullVoice ? VOICE_GAIN_UNDER_INST : 1) : 0;
       t.gain.gain.value = t.base * this.volume(t.kind);
     }
     const guide = mix.melody || (mix.voice && !this.active.some((t) => t.kind === "voice") && !mix.solfa);
@@ -431,14 +435,15 @@ export class KaraokePlayer {
    */
   private syncToMedia() {
     // A track that has ended stands still: following it would hold the song there.
-    const on = this.active.filter((t) => !t.el.ended && !this.isOver(t, this.position));
-    const master = on[0];
+    const on = this.active.filter((t) => !t.el.error && !t.el.ended && !this.isOver(t, this.position));
+    // One that is heard, so that it is never the one to be moved.
+    const master = on.find((t) => t.base > 0) ?? on[0];
     if (!master || !this.playing) return;
     const songPos = (t: ActiveTrack) => (t.el.currentTime - t.offset) / t.rate;
     const mediaPos = songPos(master);
     if (Math.abs(mediaPos - this.position) > 0.03) this.anchor = { ctx: this.ctx.currentTime, pos: mediaPos };
-    for (const t of on.slice(1)) {
-      if (Math.abs(songPos(t) - mediaPos) > RESYNC_SEC) t.el.currentTime = t.offset + mediaPos * t.rate;
+    for (const t of on) {
+      if (t !== master && Math.abs(songPos(t) - mediaPos) > RESYNC_SEC) t.el.currentTime = t.offset + mediaPos * t.rate;
     }
   }
 

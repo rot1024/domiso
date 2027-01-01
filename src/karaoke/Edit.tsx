@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { openPlayback } from "../audio";
 import { Seek, Speed, Time, useFrame, useLive, Volumes } from "../controls";
 import { go } from "../nav";
 import { usePrefs } from "../prefs";
 import type { Sound } from "../sound";
 import { midiName, midiToFreq } from "../theory";
-import { checkingChannels, FIRST_MIX, MixChecks, openChecking } from "./checking";
+import { applyMix, checkingChannels, FIRST_MIX, MixChecks, openChecking } from "./checking";
 import { markUnsaved, saveSong, type AudioFiles, type Holder } from "./files";
 import { notesDo, solfa } from "./key";
 import { lineGroups } from "./lyric-panel";
@@ -44,7 +44,8 @@ const TAIL = 0.3;
 /** Space left before the place the picture is moved to, as a share of its width. */
 const MARGIN = 0.12;
 
-const roomFor = () => Math.max(300, Math.min(560, window.innerHeight * 0.55));
+/** Height kept free below the picture for a scroll bar that lies over it. */
+const BAR_ROOM = 14;
 
 export function Edit({ start }: { start: EditStart }) {
   const { files, back, onDone } = start;
@@ -59,12 +60,17 @@ export function Edit({ start }: { start: EditStart }) {
   const [looping, setLooping] = useState(false);
   const [mix, setMix] = useState(FIRST_MIX);
   const [speed, setSpeed] = useState(1);
+  const wanted = useRef({ mix, speed });
+  wanted.current = { mix, speed };
   const [dragged, setDragged] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [audio, setAudio] = useState<{ player: KaraokePlayer; sound: Sound } | null>(null);
   const player = audio?.player ?? null;
   const playing = useLive(() => !!player?.isPlaying);
+  const rollBox = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
+  /** The height the picture can have: what the rest of the screen leaves. */
+  const [room, setRoom] = useState(300);
   const playhead = useRef<HTMLDivElement>(null);
   const word = useRef<HTMLInputElement>(null);
 
@@ -80,7 +86,9 @@ export function Edit({ start }: { start: EditStart }) {
     return shown.notes.map((n, i) => solfa(n.midi, dos[i]));
   }, [song.keys, shown.notes, fixedDo]);
   // By the notes that count: while one is dragged, the rows stay where they are.
-  const layout = useMemo(() => layoutOf(now.notes, roomFor()), [now.notes]);
+  const layout = useMemo(() => layoutOf(now.notes, room), [now.notes, room]);
+  /** With rows as low as they get. The panels below give way to this much, as they can be scrolled. */
+  const least = useMemo(() => layoutOf(now.notes, 0).height + BAR_ROOM + 2, [now.notes]);
   const doubtful = now.notes.filter((n) => n.doubt?.length).length;
 
   useEffect(() => {
@@ -89,6 +97,9 @@ export function Edit({ start }: { start: EditStart }) {
       (a) => {
         if (gone) return a.player.stop();
         a.player.seek(start.song.notes[0]?.start ?? 0);
+        // As chosen while the files were opening.
+        applyMix(a.player, wanted.current.mix, start.song, files);
+        a.player.speed = wanted.current.speed;
         setAudio(a);
       },
       (e) => setError(`音声を開けませんでした: ${e instanceof Error ? e.message : e}`),
@@ -97,6 +108,18 @@ export function Edit({ start }: { start: EditStart }) {
   }, [start]);
   useEffect(() => () => player?.stop(), [player]);
   useEffect(() => player?.setSong(song), [player, song]);
+
+  useLayoutEffect(() => {
+    const box = rollBox.current!;
+    const measure = () => {
+      const bar = scroller.current!.offsetHeight - scroller.current!.clientHeight; // one that takes up room itself
+      setRoom(box.clientHeight - bar - BAR_ROOM);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [scale]); // a short song may need no scroll bar any more
 
   // --- The picture follows the sound, and what is chosen ---
 
@@ -207,7 +230,12 @@ export function Edit({ start }: { start: EditStart }) {
   };
   const goTo = (i: number) => {
     choose(i);
-    if (now.notes[i]) reveal(now.notes[i].start, true);
+    const n = now.notes[i];
+    if (!n) return;
+    reveal(n.start, true);
+    const box = rollBox.current!; // scrolls up and down only in a low window
+    const y = layout.y(n.midi);
+    if (y < box.scrollTop + layout.row || y > box.scrollTop + box.clientHeight - layout.row) box.scrollTop = y - box.clientHeight / 2;
   };
   const tune = (by: number) => {
     if (!note) return;
@@ -339,9 +367,9 @@ export function Edit({ start }: { start: EditStart }) {
       </header>
 
       <Minimap notes={shown.notes} at={note?.start ?? null} {...{ duration, scale, player, scroller }} />
-      <div className="roll-box">
+      <div className="roll-box" ref={rollBox} style={{ "--least": `${least}px` } as CSSProperties}>
         <RowNames layout={layout} lit={note?.midi ?? null} />
-        <div className="roll-scroll" ref={scroller}>
+        <div className="roll-scroll" ref={scroller} style={{ minHeight: layout.height + BAR_ROOM }}>
           <div className="roll-inner" style={{ width: duration * scale }}>
             <Roll {...{ song, names, scale, layout, snapping }} sheet={shown} selected={index} {...steady} />
             <div className="playhead" ref={playhead} />
@@ -359,16 +387,16 @@ export function Edit({ start }: { start: EditStart }) {
           <input type="checkbox" checked={looping} onChange={(e) => setLoop(e.target.checked)} /> この行をくり返す
         </label>
         {player && <Time player={player} dragged={dragged} />}
-        <span className="gap" />
+        <span className="gap" aria-hidden />
         {song.tempo && (
           <label title="Alt（Option）キーを押しながらドラッグすると、その間は揃えません">
             <input type="checkbox" checked={snapping} onChange={(e) => setSnapping(e.target.checked)} /> 拍に揃える
           </label>
         )}
-        <button aria-label="縮小" title="縮小" disabled={!scaleStep} onClick={() => setScaleStep(scaleStep - 1)}>
+        <button className="zoom" aria-label="縮小" title="縮小" disabled={!scaleStep} onClick={() => setScaleStep(scaleStep - 1)}>
           −
         </button>
-        <button aria-label="拡大" title="拡大" disabled={scaleStep === SCALES.length - 1} onClick={() => setScaleStep(scaleStep + 1)}>
+        <button className="zoom" aria-label="拡大" title="拡大" disabled={scaleStep === SCALES.length - 1} onClick={() => setScaleStep(scaleStep + 1)}>
           ＋
         </button>
       </div>
@@ -416,7 +444,7 @@ export function Edit({ start }: { start: EditStart }) {
           <MixChecks
             {...{ song, files, mix }}
             onChange={(m) => {
-              player?.setMix(m);
+              if (player) applyMix(player, m, song, files);
               setMix(m);
             }}
           />

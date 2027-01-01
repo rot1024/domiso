@@ -4,7 +4,7 @@ import { clock, FileButton, Seek, Speed, Time, useLive, Volumes } from "../contr
 import { go } from "../nav";
 import { usePrefs } from "../prefs";
 import { createStore, useStore } from "../store";
-import { checkingChannels, FIRST_MIX, MixChecks, openChecking, type Mix } from "./checking";
+import { applyMix, checkingChannels, FIRST_MIX, MixChecks, openChecking, type Mix } from "./checking";
 import { openEditor } from "./Edit";
 import { AudioFiles, isUnsaved, markUnsaved, saveSong } from "./files";
 import { Graph, LyricPanel } from "./Graph";
@@ -245,7 +245,7 @@ function Check({ result, busy, mix, speed, onMix, onSpeed, onSong }: CheckProps)
       <MixChecks
         {...{ song, files, mix }}
         onChange={(m) => {
-          player.setMix(m);
+          applyMix(player, m, song, files);
           onMix(m);
         }}
       />

@@ -63,4 +63,17 @@ describe("volumes", () => {
     const p = new KaraokePlayer(ctx, song, { voice: null, voiceOffset: 0, inst: el(), original: null }, opts({}));
     expect(p.channels).toEqual(["inst", "melody"]);
   });
+
+  it("switches between the original and its parts when it was built with every track", () => {
+    const { ctx, gains } = fakeCtx();
+    const play = { inst: true, voice: true, melody: false, original: true };
+    const p = new KaraokePlayer(ctx, song, { voice: el(), voiceOffset: 0, inst: el(), original: el() }, opts({ play, every: true }));
+    const values = () => gains.map((g) => g.gain.value); // original, backing, voice
+    p.setMix({ inst: false, voice: false, melody: true, original: true });
+    expect(values()).toEqual([1, 0, 0]);
+    p.setMix({ inst: false, voice: true, melody: true, original: false });
+    expect(values()).toEqual([0, 0, 1]);
+    p.setMix({ inst: true, voice: true, melody: true, fullVoice: true });
+    expect(values()).toEqual([0, 1, 1]); // the parts as loud as in the song
+  });
 });
